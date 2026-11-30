@@ -42,10 +42,6 @@ public struct VoicePanel: View {
     @AppStorage(SettingsKey.dashScopeKey) private var dashscopeKey = ""
     @AppStorage(SettingsKey.asrAutoContext) private var asrAutoContext = true
     @AppStorage(SettingsKey.asrVocab) private var asrVocab = ""
-    @AppStorage(SettingsKey.llmEnabled) private var llmEnabled = true
-    @AppStorage(SettingsKey.llmKey) private var llmKey = ""
-    @AppStorage(SettingsKey.llmModel) private var llmModel = ""
-    @AppStorage(SettingsKey.llmEndpoint) private var llmEndpoint = "https://api.openai.com/v1/chat/completions"
 
     @State private var micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
 
@@ -98,25 +94,6 @@ public struct VoicePanel: View {
                 // The gesture is invisible in the UI; this is the one place in
                 // Settings that names it.
                 PanelNote(Self.gestureHint)
-            }
-
-            Section {
-                Toggle("Voice → shell command", isOn: $llmEnabled)
-                if llmEnabled {
-                    SecureField("LLM API key", text: $llmKey)
-                    TextField("Endpoint", text: $llmEndpoint)
-                        .autocorrectionDisabled()
-                        .font(.caption.monospaced())
-                    TextField("Model", text: $llmModel)
-                        .autocorrectionDisabled()
-                        .font(.caption.monospaced())
-                }
-            } footer: {
-                PanelNote("""
-                    Slide left while talking to a shell instead of an agent, and Bento turns \
-                    what you said into the command. Works with any OpenAI-compatible provider: \
-                    set an endpoint and key. Without a key, what you said goes in as is.
-                    """)
             }
         }
         .bentoPanelForm()

@@ -10,8 +10,6 @@ public enum VoiceDirection: String, Sendable {
     case none     // No significant movement — insert text only
     case up       // Insert text + newline (send command)
     case down     // Cancel
-    case left     // LLM: convert to shell command
-    case right    // LLM: convert to shell command + send
 }
 
 /// A finished voice utterance + the direction modifier chosen on release.

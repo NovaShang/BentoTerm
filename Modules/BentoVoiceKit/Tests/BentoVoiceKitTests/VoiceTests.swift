@@ -17,16 +17,16 @@ final class VoiceTests: XCTestCase {
                        "y-up (negative) drag = send")
         XCTAssertEqual(voiceDirection(forTranslation: .init(width: 0, height: 60)), .down,
                        "y-down drag = cancel")
-        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 60, height: 0)), .right)
-        XCTAssertEqual(voiceDirection(forTranslation: .init(width: -60, height: 0)), .left)
-        // Axis dominance: the larger component wins.
-        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 60, height: 20)), .right)
+        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 60, height: 0)), .none)
+        XCTAssertEqual(voiceDirection(forTranslation: .init(width: -60, height: 0)), .none)
+        // Horizontal drag doesn't override vertical threshold.
+        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 60, height: 20)), .none)
         XCTAssertEqual(voiceDirection(forTranslation: .init(width: 20, height: -60)), .up)
     }
 
     func testCompassThreshold() {
-        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 50, height: 0), threshold: 100), .none)
-        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 50, height: 0), threshold: 30), .right)
+        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 0, height: 50), threshold: 100), .none)
+        XCTAssertEqual(voiceDirection(forTranslation: .init(width: 0, height: 50), threshold: 30), .down)
     }
 
     func testLanguageHint() {
@@ -37,9 +37,9 @@ final class VoiceTests: XCTestCase {
     }
 
     func testResultRoundTrips() {
-        let r = VoiceInputResult(text: "ls -la", direction: .right)
+        let r = VoiceInputResult(text: "ls -la", direction: .up)
         XCTAssertEqual(r.text, "ls -la")
-        XCTAssertEqual(r.direction, .right)
+        XCTAssertEqual(r.direction, .up)
     }
 
     @MainActor
@@ -163,47 +163,6 @@ final class VoiceTests: XCTestCase {
         XCTAssertFalse(isImplausibleTranscript("git commit", clipSeconds: 1.0, corpus: ""))
         // No audio duration at all (Apple records internally) → no judgement.
         XCTAssertFalse(isImplausibleTranscript("anything at all here", clipSeconds: 0, corpus: corpus))
-    }
-
-    // MARK: - LLM request portability (voice → shell command)
-
-    /// The exact 400 that broke voice→shell on `gpt-5.6-luna`: newer OpenAI
-    /// models refuse `max_tokens` and name their replacement.
-    func testMaxTokensIsRenamedWhenTheModelAsksFor() {
-        let body: [String: Any] = ["model": "gpt-5.6-luna", "max_tokens": 256, "temperature": 0.2]
-        let next = LLMService.body(body, adaptedTo: "max_tokens",
-                                   message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.")
-        XCTAssertNil(next?["max_tokens"])
-        XCTAssertEqual(next?["max_completion_tokens"] as? Int, 256)
-    }
-
-    /// The other direction: an older model, or a third-party OpenAI-compatible
-    /// endpoint, that only knows `max_tokens`.
-    func testMaxCompletionTokensFallsBackToMaxTokens() {
-        let body: [String: Any] = ["max_completion_tokens": 256]
-        let next = LLMService.body(body, adaptedTo: "max_completion_tokens",
-                                   message: "Unrecognized request argument supplied: max_completion_tokens")
-        XCTAssertEqual(next?["max_tokens"] as? Int, 256)
-        XCTAssertNil(next?["max_completion_tokens"])
-    }
-
-    /// A model that only accepts its default temperature: drop the parameter.
-    func testUnsupportedTemperatureIsDropped() {
-        let body: [String: Any] = ["temperature": 0.2, "max_tokens": 256]
-        let next = LLMService.body(body, adaptedTo: "temperature",
-                                   message: "Unsupported value: 'temperature' does not support 0.2 with this model.")
-        XCTAssertNil(next?["temperature"])
-        XCTAssertEqual(next?["max_tokens"] as? Int, 256, "the rest of the body survives")
-    }
-
-    /// Never retry on a complaint we cannot act on, and never twice on the same
-    /// one — both would just burn round trips before the same fallback.
-    func testUnfixableRejectionsStop() {
-        XCTAssertNil(LLMService.body(["model": "x"], adaptedTo: "model",
-                                     message: "The model `x` does not exist"))
-        XCTAssertNil(LLMService.body(["model": "x"], adaptedTo: "messages", message: "..."))
-        XCTAssertNil(LLMService.body(["model": "x"], adaptedTo: "temperature",
-                                     message: "already gone"))
     }
 
     // MARK: - Compass placement near the window edges

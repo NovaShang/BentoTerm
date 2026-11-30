@@ -13,19 +13,6 @@ public extension TerminalViewModel {
         case .up:
             sendString(result.text)
             sendReturnDistinct()
-        case .left, .right:
-            // LLM-assisted: convert NL to a shell command using recent context.
-            Task {
-                let context = recentPaneContext()
-                let command = await LLMService.shared.convertToShellCommand(
-                    transcript: result.text,
-                    context: context
-                )
-                if !command.isEmpty {
-                    sendString(command)
-                    if result.direction == .right { sendReturnDistinct() }
-                }
-            }
         case .down:
             break
         }
@@ -64,13 +51,5 @@ public extension TerminalViewModel {
             windowNames: windowNames,
             hostNames: hostNames,
             loadHostAliases: loadHostAliases)
-    }
-
-    /// Recent terminal text used as LLM context for the active pane.
-    func recentPaneContext() -> String {
-        if let activePaneID {
-            return recentOutput.recentText(for: activePaneID, lines: 30)
-        }
-        return ""
     }
 }

@@ -12,10 +12,6 @@ enum SettingsKey {
     static let dashScopeKey = "dashscope_api_key"
     static let asrAutoContext = "asr_auto_context"
     static let asrVocab = "asr_vocab"
-    static let llmEnabled = "llm_enabled"
-    static let llmKey = "llm_api_key"
-    static let llmModel = "llm_model"
-    static let llmEndpoint = "llm_endpoint"
     static let openLinksIn = "open_links_in"
 }
 

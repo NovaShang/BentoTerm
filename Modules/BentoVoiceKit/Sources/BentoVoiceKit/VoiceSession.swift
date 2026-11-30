@@ -868,9 +868,8 @@ func corpusEchoKey(_ s: String) -> String {
 /// Compass direction from a press-origin translation (points, y-down). Shared by
 /// both platforms so the dead-zone + axis logic is identical.
 public func voiceDirection(forTranslation t: CGSize, threshold: CGFloat = 40) -> VoiceDirection {
-    let dx = t.width, dy = t.height
-    if abs(dx) < threshold && abs(dy) < threshold { return .none }
-    if abs(dx) > abs(dy) { return dx > 0 ? .right : .left }
+    let dy = t.height
+    guard abs(dy) >= threshold else { return .none }
     return dy < 0 ? .up : .down
 }
 

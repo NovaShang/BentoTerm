@@ -11,7 +11,7 @@ public final class AudioCaptureService: @unchecked Sendable {
         var errorDescription: String? { "Could not create audio converter." }
     }
 
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private var converter: AVAudioConverter?
     /// The input format the current `converter` was built from. The tap delivers
     /// the input node's live format, which can change between/within sessions
@@ -106,11 +106,24 @@ public final class AudioCaptureService: @unchecked Sendable {
         try session.setActive(true, options: .notifyOthersOnDeactivation)
         #endif
 
-        let input = engine.inputNode
+        var input = engine.inputNode
         // Sanity-check the mic is ready (macOS can hand back a 0Hz/0ch format
         // before it is). Don't reuse this format for the tap, though — read it
         // again at the moment of install via `nil`.
-        let nodeFormat = input.outputFormat(forBus: 0)
+        let hwFormat = input.inputFormat(forBus: 0)
+        var nodeFormat = input.outputFormat(forBus: 0)
+        // If the hardware route or TCC state changed since prewarm/last run
+        // (e.g. 24 kHz Bluetooth/stale graph vs 48 kHz built-in mic), the
+        // existing AVAudioEngineGraph still caches the old `outputFormat`.
+        // Even `installTap(..., format: nil)` uses that stale `outputFormat`
+        // and throws an uncatchable ObjC NSException (err = -10868).
+        if hwFormat.sampleRate > 0, hwFormat.channelCount > 0,
+           (hwFormat.sampleRate != nodeFormat.sampleRate || hwFormat.channelCount != nodeFormat.channelCount) {
+            engine.stop()
+            engine = AVAudioEngine()
+            input = engine.inputNode
+            nodeFormat = input.outputFormat(forBus: 0)
+        }
         guard nodeFormat.sampleRate > 0, nodeFormat.channelCount > 0 else {
             throw CaptureError.converterUnavailable
         }

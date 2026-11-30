@@ -131,7 +131,6 @@ public struct VoiceCompassView: View {
     }
 
     private let accent = Color(red: 0.30, green: 0.90, blue: 0.62)
-    private let radius: CGFloat = 80
 
     /// Ceiling for the transcript area (5 lines at 14pt + 3pt spacing). The bubble
     /// grows with what you say up to here, then windows to the newest lines.
@@ -183,8 +182,6 @@ public struct VoiceCompassView: View {
         switch d {
         case .up:    return .green
         case .down:  return .red
-        case .left:  return .blue
-        case .right: return .orange
         case .none:  return accent
         }
     }
@@ -204,7 +201,7 @@ public struct VoiceCompassView: View {
                     .frame(height: Self.bubbleSlot,
                            alignment: placement.bubbleBelow ? .top : .bottom)
                     .offset(x: placement.bubbleShift,
-                            y: placement.bubbleBelow ? (radius + 106) : -(radius + 106))
+                            y: placement.bubbleBelow ? 189 : -189)
                     // The rise + fade is an entrance flourish; `leaving` pins it
                     // in place so the exit adds no movement of its own.
                     .opacity(chromeShown ? 1 : 0)
@@ -250,8 +247,6 @@ public struct VoiceCompassView: View {
     @State private var finaleShown = true
     /// The transcript bubble is still there.
     @State private var chromeShown = false
-    /// The finger marble is still there. It leaves before anything else.
-    @State private var ballShown = true
     /// The running intro/outro schedule; cancelled if the other one starts.
     @State private var choreography: Task<Void, Never>?
 
@@ -261,8 +256,6 @@ public struct VoiceCompassView: View {
     private static let chromeFade = Animation.easeOut(duration: 0.18)
     /// The bubble leaving — goes with the rest of the chrome, fast.
     private static let chromeOut = Animation.easeOut(duration: 0.12)
-    /// The finger marble leaving — quicker still; it is the first thing out.
-    private static let ballOut = Animation.easeOut(duration: 0.08)
     /// The finale target waits this long, then takes its time. The contrast
     /// between the two speeds IS the effect: the compass clears, and the thing
     /// you actually chose lingers a moment longer.
@@ -277,7 +270,6 @@ public struct VoiceCompassView: View {
         leaving = false
         finale = .none
         finaleShown = true
-        ballShown = true
         open = false
         chromeShown = false
         choreography = Task { @MainActor in
@@ -310,9 +302,7 @@ public struct VoiceCompassView: View {
             // always run from here.
             try? await Task.sleep(for: .milliseconds(16))
             guard !Task.isCancelled else { return }
-            DIAG("[compass] outro stage 1 (marble, bubble, non-active)")
-            // The marble first: the finger it stands for is already gone.
-            withAnimation(Self.ballOut) { ballShown = false }
+            DIAG("[compass] outro stage 1 (bubble, non-active)")
             withAnimation(Self.chromeOut) { chromeShown = false }
             withAnimation(Self.dissolve) {
                 leaving = true
@@ -324,39 +314,6 @@ public struct VoiceCompassView: View {
             withAnimation(Self.finaleOut) { finaleShown = false }
         }
     }
-
-    /// Is this target on screen? Everything follows `open` — except, during the
-    /// outro, the finale target, which holds until its own beat.
-    private func isShown(_ d: VoiceDirection) -> Bool {
-        if leaving && d == finale { return finaleShown }
-        return open
-    }
-
-    /// How far out along its arm the target sits: 1 = home, 0 = fused at center.
-    /// Only the ENTRANCE uses this — on the way out every target stays exactly
-    /// where it is (`leaving` pins it at 1) and only its opacity changes.
-    private func spread(_ d: VoiceDirection) -> CGFloat {
-        if leaving { return 1 }
-        return open ? 1 : 0
-    }
-
-    /// The disc's full size, likewise held through the outro: on the way out
-    /// nothing moves and nothing resizes.
-    private func atFullSize(_ d: VoiceDirection) -> Bool { leaving || isShown(d) }
-
-    /// Is this target in the view tree at all?
-    ///
-    /// This is what actually makes it leave. `.opacity` applied outside
-    /// `.glassEffect` does NOT reach the glass material — measured: the fade
-    /// interpolates at 60fps and the main thread never stalls, yet the compass
-    /// stays fully opaque until the host hides the whole overlay. Taking the
-    /// element OUT of the container is the framework's own way to remove glass,
-    /// and it dissolves it on the current transaction's curve (see
-    /// `glassEffectTransition` in `GlassSurface`).
-    ///
-    /// Only the exit unmounts. The entrance keeps every target mounted and grows
-    /// them out of the center, which is why that animation always worked.
-    private func isMounted(_ d: VoiceDirection) -> Bool { leaving ? isShown(d) : true }
 
     // MARK: - Transcript bubble (+ status + action hint, all inside the glass)
 
@@ -411,15 +368,15 @@ public struct VoiceCompassView: View {
             // there is always a live target, the center included. Fixed height so
             // the bubble never resizes.
             Text(hintText)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(inkMute)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(controller.activeDirection == .none ? inkMute : color(for: controller.activeDirection))
                 .frame(height: 14)
                 .animation(.spring(response: 0.3, dampingFraction: 0.8),
                            value: controller.activeDirection)
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
-        .frame(width: 280)
-        .glassSurface(.rect(cornerRadius: 18))
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(width: 256)
+        .glassSurface(.rect(cornerRadius: 16))
         .shadow(color: .black.opacity(isDark ? 0.45 : 0.18), radius: 18, y: 6)
         .onChange(of: controller.transcript) { _, _ in startReveal() }
         .onChange(of: fullTextHeight) { _, _ in startReveal() }
@@ -457,29 +414,13 @@ public struct VoiceCompassView: View {
 
     @ViewBuilder
     private var compass: some View {
-        // Back to the plain, Apple-intended shape: ONE container, each target a
-        // normal `icon -> .frame -> .glassEffect` view. What makes the grow smooth
-        // is `.glassEffectID(_:in:)`: it gives each disc a stable identity in the
-        // container's namespace, so the container itself drives the size change as
-        // a matched-geometry morph. That's the supported way to animate glass —
-        // hand-animating frames/scales (and the two-layer split that needed) was
-        // fighting the framework.
         let content = ZStack {
-            // No neutral-zone ring: the center orb now lights up as its own target
-            // when no direction is locked, which says the same thing better.
-            centerOrb
-            directionButton(.up,    dx: 0,       dy: -radius)
-            directionButton(.right, dx: radius,  dy: 0)
-            directionButton(.down,  dx: 0,       dy: radius)
-            directionButton(.left,  dx: -radius, dy: 0)
-            fingerBall
+            if !leaving || finaleShown {
+                verticalCapsule
+            }
         }
         if #available(iOS 26.0, macOS 26.0, *) {
             GlassEffectContainer(spacing: 12) { content }
-                // ONE animation for the whole compass, so the container's morph and
-                // every target's frame/color interpolate on a single curve. Per-view
-                // .animation calls here are what made the icon and its glass drift
-                // apart mid-transition.
                 .animation(.spring(response: 0.3, dampingFraction: 0.72), value: controller.activeDirection)
         } else {
             content
@@ -487,144 +428,52 @@ public struct VoiceCompassView: View {
         }
     }
 
-    /// The center is a TARGET too — releasing here inserts the text — so it gets
-    /// the same treatment as the four around it: same grow, same bright base
-    /// (the brand emerald), same white icon, morphed by the container on the
-    /// shared curve. Its hot state is `direction == .none`, which also covers
-    /// "just pressed, haven't moved": releasing then does insert the text, so
-    /// reading as the default target is correct. Emerald is the one brand
-    /// anchor — idle it tints the icon, hot it lights the disc — and the mic
-    /// keeps breathing to signal live recording.
     @ViewBuilder
-    private var centerOrb: some View {
-        let hot = controller.activeDirection == .none
-        let shown = isShown(.none)
-        // Collapsed it is the seed the whole compass grows out of — a dot, sized
-        // by the same frame the container already morphs between hot and idle.
-        // On the way out it keeps its size and its glow, and leaves by being
-        // taken out of the container (see `isMounted`).
-        let full = atFullSize(.none)
-        let size: CGFloat = full ? (hot ? 70 : 56) : 24
-        if isMounted(.none) {
-            Image(systemName: "mic.fill")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(hot ? .white : accent)
-                .symbolEffect(.pulse, options: .repeating)
-                .frame(width: size, height: size)
-                .glassSurface(.circle, tint: hot ? accent : nil,
-                              id: "center", namespace: glassNS, leaving: leaving)
-                .shadow(color: hot ? accent.opacity(0.9) : accent.opacity(0.5),
-                        radius: full ? (hot ? 14 : 16) : 0)
-                .opacity(shown ? 1 : 0)
+    private var verticalCapsule: some View {
+        let expanded = open || leaving
+        let activeColor = color(for: controller.activeDirection)
+        let glowOffsetY: CGFloat = switch controller.activeDirection {
+        case .up:   -52
+        case .none: 0
+        case .down: 52
+        }
+        ZStack {
+            if expanded {
+                Circle()
+                    .fill(activeColor.opacity(controller.activeDirection == .none ? 0.55 : 0.85))
+                    .frame(width: 44, height: 44)
+                    .blur(radius: 18)
+                    .offset(y: glowOffsetY)
+            }
+            VStack(spacing: 4) {
+                capsuleSlot(.up, symbol: "paperplane.fill", iconSize: 17)
+                capsuleSlot(.none, symbol: "mic.fill", iconSize: 19)
+                capsuleSlot(.down, symbol: "xmark", iconSize: 17)
+            }
+            .padding(5)
+            .frame(width: expanded ? 58 : 24, height: expanded ? 162 : 24)
+            .glassSurface(.capsule, tint: nil, id: "capsule", namespace: glassNS, leaving: leaving)
         }
     }
 
-    /// One target: the icon IS the glass surface's content (`Image -> .frame ->
-    /// .glassEffect`), exactly like `centerOrb`. That is the only arrangement
-    /// where the icon reliably shows: anything layered after `.glassEffect` (an
-    /// overlay) or placed beside it inside the container (a sibling) gets
-    /// swallowed by the glass rendering — both made the icons vanish.
-    ///
-    /// So the icon stays in the frame, and the mid-animation offset is fixed the
-    /// other way: there is NO custom `.animation` here. The size change is driven
-    /// solely by the container's matched-geometry morph (via `glassEffectID`), so
-    /// glass and icon interpolate on ONE curve. The offset came from two curves
-    /// running at once — my spring on the frame vs. the container's morph.
     @ViewBuilder
-    private func directionButton(_ d: VoiceDirection, dx: CGFloat, dy: CGFloat) -> some View {
-        let hot = d == controller.activeDirection
+    private func capsuleSlot(_ d: VoiceDirection, symbol: String, iconSize: CGFloat) -> some View {
+        let hot = controller.activeDirection == d
         let c = color(for: d)
-        let shown = isShown(d)
-        let full = atFullSize(d)
-        let f = spread(d)
-        // Entering, the disc grows from a dot at the middle while it travels out
-        // to its arm. Leaving, it does neither — it sits where it is, at full
-        // size, and dissolves out of the container.
-        let size: CGFloat = full ? (hot ? 74 : 60) : 26
-        if isMounted(d) {
-            Image(systemName: symbol(for: d))
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(hot ? .white : inkDim)
-                .frame(width: size, height: size)
-                .glassSurface(.circle, tint: hot ? c : nil,
-                              id: d.rawValue, namespace: glassNS, leaving: leaving)
-                .shadow(color: hot && full ? c.opacity(0.9) : .clear, radius: hot ? 14 : 0)
-                .opacity(shown ? 1 : 0)
-                .offset(x: dx * f, y: dy * f)
-        }
-    }
-
-    /// Clear-glass marble that rides the ACTIVE AXIS out from the center mic —
-    /// the same dominant-axis classification the controller publishes, so it and
-    /// the highlighted target always agree. Only the drag's component on that
-    /// axis survives (`axisComponent`): a diagonal drag rides the dominant axis
-    /// instead of leaving the cross. Small (39pt — user shrank it 50% from 78)
-    /// so it reads as a cursor, not a finger. 1:1 instant (NO animation — a
-    /// spring lags and "sticks" on direction change), clamped so a far swipe
-    /// can't push it off the overlay. Pure glass — no ring, no shadow — so it's
-    /// one surface, never glass + a drifting outline. Fades in once the drag
-    /// leaves center; at `.none` the component is 0, so it stays fused on the
-    /// mic.
-    ///
-    /// It is the FIRST thing to go on release, ahead of even the bubble: it is a
-    /// proxy for a finger that is no longer there. (It also has to actually
-    /// leave the tree — being glass, opacity does not hide it — or it is left
-    /// alone on screen after everything else has dissolved, and then jumps back
-    /// to the center when `activeDirection` resets and its axis projection goes
-    /// to zero.)
-    @ViewBuilder
-    private var fingerBall: some View {
-        let s = axisComponent(controller.fingerOffset)
-        let mag = abs(s)
-        // Travel cap: the four targets sit at radius 80 with a ~33pt half-width,
-        // so 120 puts the marble's center just past their outer edge — it pokes
-        // past the ring a little and no further.
-        let maxR: CGFloat = 120
-        let travel = mag > maxR ? s * (maxR / mag) : s
-        if ballShown {
-            Circle()
-                .fill(Color.clear)
-                .frame(width: 39, height: 39)
-                // A touch of ink tint so the marble is legible on light glass too,
-                // where clear-on-clear all but disappears.
-                .glassSurface(.circle, tint: isDark ? nil : ink.opacity(0.10))
-                .offset(x: horizontal ? travel : 0, y: vertical ? travel : 0)
-                .opacity(open ? min(1, mag / 26) : 0)
-        }
-    }
-
-    /// The axis directions, so the ball only ever travels on one line.
-    private var horizontal: Bool { controller.activeDirection == .left || controller.activeDirection == .right }
-    private var vertical: Bool { controller.activeDirection == .up || controller.activeDirection == .down }
-
-    /// Signed distance of the drag along the active axis (y-down points), 0
-    /// while centered/unclassified. This projection is what locks the marble
-    /// onto the cross — the off-axis component is discarded.
-    private func axisComponent(_ t: CGSize) -> CGFloat {
-        switch controller.activeDirection {
-        case .up, .down:    return t.height
-        case .left, .right: return t.width
-        case .none:         return 0
-        }
+        let expanded = open || leaving
+        Image(systemName: symbol)
+            .font(.system(size: iconSize, weight: .semibold))
+            .foregroundStyle(hot ? .white : (d == .none ? accent : inkDim))
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(hot ? c : .clear))
+            .opacity(expanded ? 1 : 0)
     }
 
     private var hintText: String {
         switch controller.activeDirection {
         case .up:    return "Release to send"
-        case .right: return "Release to correct"
         case .down:  return "Release to cancel"
-        case .left:  return "Release to convert"
         case .none:  return "Release to input"
-        }
-    }
-
-    private func symbol(for d: VoiceDirection) -> String {
-        switch d {
-        case .up:    return "paperplane.fill"
-        case .right: return "wand.and.stars"
-        case .down:  return "xmark"
-        case .left:  return "chevron.left.forwardslash.chevron.right"
-        case .none:  return ""
         }
     }
 }
@@ -632,7 +481,7 @@ public struct VoiceCompassView: View {
 // MARK: - Liquid glass surface (iOS 26 / macOS 26), flat fallback below
 
 private struct GlassSurface: ViewModifier {
-    enum Shape { case circle, rect(cornerRadius: CGFloat) }
+    enum Shape { case circle, capsule, rect(cornerRadius: CGFloat) }
     let shape: Shape
     var tint: Color?           // nil = plain (untinted) glass / neutral fill
     /// Optional stable identity within a `GlassEffectContainer`. Supplying it lets
@@ -659,6 +508,7 @@ private struct GlassSurface: ViewModifier {
             let shaped = Group {
                 switch shape {
                 case .circle:      content.glassEffect(glass, in: .circle)
+                case .capsule:     content.glassEffect(glass, in: .capsule)
                 case .rect(let r): content.glassEffect(glass, in: .rect(cornerRadius: r))
                 }
             }
@@ -677,6 +527,10 @@ private struct GlassSurface: ViewModifier {
                 content
                     .background(Circle().fill(tint ?? base))
                     .overlay(Circle().strokeBorder(edge))
+            case .capsule:
+                content
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(edge.opacity(0.6)))
             case .rect(let r):
                 content
                     .background(.ultraThinMaterial,

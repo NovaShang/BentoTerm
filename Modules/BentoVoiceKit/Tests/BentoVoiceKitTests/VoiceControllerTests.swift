@@ -100,8 +100,8 @@ struct VoiceControllerTests {
         #expect(c.activeDirection == .none, "within the 40pt dead zone")
         c.update(toScreen: .init(x: 100, y: 40))
         #expect(c.activeDirection == .up, "negative dy = up")
-        c.update(toScreen: .init(x: 160, y: 100))
-        #expect(c.activeDirection == .right)
+        c.update(toScreen: .init(x: 100, y: 160))
+        #expect(c.activeDirection == .down)
     }
 
     @Test func updateIgnoredWhenNotRecording() {
@@ -151,32 +151,6 @@ struct VoiceControllerTests {
         c.end()
     }
 
-    @Test func rightBeginsPreviewSeededWithStreamedTranscript() async {
-        let (c, s) = makeController()
-        s.currentTranscript = "ls -la"
-        c.begin(originScreen: .zero)
-        c.update(toScreen: .init(x: 80, y: 0))   // .right
-        c.end()
-        #expect(s.cancelCount == 1)
-        #expect(!c.isRecording)
-        await waitFor { !c.showOverlay }         // after the outro
-        #expect(!c.showOverlay)
-        #expect(c.showPreview)
-        #expect(c.previewText == "ls -la")
-    }
-
-    @Test func rightPreviewReplacesTextWhenRefineDelivers() async {
-        let (c, s) = makeController()
-        s.currentTranscript = "streamed"
-        s.refineResult = true
-        c.begin(originScreen: .zero)
-        c.update(toScreen: .init(x: 80, y: 0))
-        c.end()
-        await waitFor { !c.previewLoading }
-        #expect(c.previewText == "refined", "higher-accuracy batch text wins")
-        #expect(!c.previewLoading)
-    }
-
     @Test func upSendsAfterFinish() async {
         let (c, s) = makeController()
         s.finishResult = "ls"
@@ -219,18 +193,6 @@ struct VoiceControllerTests {
         s.allowFinish()
         await waitFor { result != nil }
         #expect(result?.text == "ls")
-    }
-
-    @Test func leftSendsWithLlmDirection() async {
-        let (c, s) = makeController()
-        s.finishResult = "npm start"
-        var result: VoiceInputResult?
-        c.onResult = { result = $0 }
-        c.begin(originScreen: .zero)
-        c.update(toScreen: .init(x: -80, y: 0))  // .left
-        c.end()
-        await waitFor { result != nil }
-        #expect(result?.direction == .left)
     }
 
     @Test func noneSendsPlainText() async {
@@ -291,32 +253,5 @@ struct VoiceControllerTests {
         try? await Task.sleep(for: .milliseconds(1500))
         #expect(c.showOverlay, "stale error dismissal was cancelled")
         c.end()
-    }
-
-    // MARK: - Preview send / cancel
-
-    @Test func sendPreviewSendsUp() {
-        let (c, s) = makeController()
-        s.currentTranscript = "  ls -la  "
-        var result: VoiceInputResult?
-        c.onResult = { result = $0 }
-        c.begin(originScreen: .zero)
-        c.update(toScreen: .init(x: 80, y: 0))
-        c.end()
-        c.sendPreview()
-        #expect(result?.text == "ls -la", "whitespace trimmed")
-        #expect(result?.direction == .up)
-        #expect(!c.showPreview)
-    }
-
-    @Test func cancelPreviewClears() {
-        let (c, s) = makeController()
-        s.currentTranscript = "hello"
-        c.begin(originScreen: .zero)
-        c.update(toScreen: .init(x: 80, y: 0))
-        c.end()
-        c.cancelPreview()
-        #expect(!c.showPreview)
-        #expect(c.previewText == "")
     }
 }

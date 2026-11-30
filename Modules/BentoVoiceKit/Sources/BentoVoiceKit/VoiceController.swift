@@ -193,16 +193,7 @@ open class VoiceController: ObservableObject {
             feedback.cancelled()
             return
         }
-        if dir == .right {
-            // Re-transcribe the full clip with a better model, then preview/edit
-            // before sending. (Left swipe still does NL→shell-command.) The preview
-            // batches the captured PCM itself, so just stop capture here.
-            let streamed = session.currentTranscript
-            session.cancel()
-            beginPreview(streamed: streamed)
-            return
-        }
-        // up / none / left → resolve the reliable final in the background.
+        // up / none → resolve the reliable final in the background.
         Task { [weak self] in
             guard let self else { return }
             let lang = speechLanguageHint(for: UserDefaults.standard.string(forKey: "speech_locale") ?? "auto")
