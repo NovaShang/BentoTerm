@@ -278,6 +278,15 @@ struct ComposeBar: View {
                 .frame(height: 40)
                 .modifier(GlassChrome(shape: .field))
 
+            Button { controller.toggleDictation() } label: {
+                Image(systemName: controller.isDictating ? "mic.fill" : "mic")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(controller.isDictating ? .white : Color.bentoInk)
+                    .frame(width: 40, height: 40)
+            }
+            .modifier(GlassChrome(shape: .circle, tint: controller.isDictating ? .red : nil))
+            .accessibilityIdentifier("compose.dictate")
+
             Button { controller.sendPreview() } label: {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 16, weight: .medium))

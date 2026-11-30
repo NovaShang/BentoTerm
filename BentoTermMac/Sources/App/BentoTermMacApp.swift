@@ -71,6 +71,8 @@ struct TerminalCommands: Commands {
         }
 
         CommandMenu("Shell") {
+            Button("Composer") { BentoPaneAction.dispatch(BentoPaneAction.toggleComposer) }
+                .keyboardShortcut("i", modifiers: .command)
             Button("Toggle Preview Panel") { BentoTerminalWindow.togglePreviewDock() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Divider()

@@ -188,29 +188,12 @@ public struct VoiceCompassView: View {
 
     public var body: some View {
         ZStack {
-            // Pin the bubble by its BOTTOM edge so a taller transcript grows
-            // upward, away from the compass, instead of creeping down over it.
-            // It is glass too, so on the way out it also has to LEAVE THE TREE
-            // rather than fade (see `isMounted`) — it is the first thing to go,
-            // which is what leaves the eye on the target.
             if !leaving || chromeShown {
-                bubble
-                    // Above the compass by default, below it when the press
-                    // landed too near the top — mirrored, so it still grows away
-                    // from the ring and never creeps over it.
-                    .frame(height: Self.bubbleSlot,
-                           alignment: placement.bubbleBelow ? .top : .bottom)
+                actionHintPill
                     .offset(x: placement.bubbleShift,
-                            y: placement.bubbleBelow ? 189 : -189)
-                    // The rise + fade is an entrance flourish; `leaving` pins it
-                    // in place so the exit adds no movement of its own.
+                            y: placement.bubbleBelow ? 104 : -104)
                     .opacity(chromeShown ? 1 : 0)
-                    .scaleEffect(chromeShown || leaving ? 1 : 0.94,
-                                 anchor: placement.bubbleBelow ? .top : .bottom)
-                    // The entrance drifts in from the compass, so it mirrors too.
-                    .offset(y: chromeShown || leaving ? 0 : (placement.bubbleBelow ? -10 : 10))
                     .animation(chromeShown ? Self.chromeFade : Self.chromeOut, value: chromeShown)
-                    .transition(.opacity)
             }
             compass
         }
@@ -469,11 +452,21 @@ public struct VoiceCompassView: View {
             .opacity(expanded ? 1 : 0)
     }
 
+    private var actionHintPill: some View {
+        Text(hintText)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(controller.activeDirection == .none ? inkDim : color(for: controller.activeDirection))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .glassSurface(.capsule)
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: controller.activeDirection)
+    }
+
     private var hintText: String {
         switch controller.activeDirection {
         case .up:    return "Release to send"
         case .down:  return "Release to cancel"
-        case .none:  return "Release to input"
+        case .none:  return "Release to compose"
         }
     }
 }

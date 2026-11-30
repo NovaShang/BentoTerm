@@ -59,32 +59,29 @@ extension GhosttyTiledPaneHost {
         voiceOverlay?.isHidden = true
     }
 
-    /// Show the right-swipe preview as a centered, interactive overlay card over a
-    /// dimmed backdrop. (A sheet would need a contentViewController; this window
-    /// sets `contentView` directly, so we host the card ourselves — same approach
-    /// as the recording compass.)
+    /// Floating Liquid Glass Composer bar docked at the bottom of the host.
     func presentVoicePreview() {
         guard voicePreview == nil else { return }
-        let backdrop = NSView(frame: bounds)
-        backdrop.autoresizingMask = [.width, .height]
-        backdrop.wantsLayer = true
-        backdrop.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
-
-        let card = NSHostingView(rootView: MacVoicePreviewView(controller: voiceController))
-        let size = NSSize(width: 480, height: 260)
-        card.frame = NSRect(x: (bounds.width - size.width) / 2,
-                            y: (bounds.height - size.height) / 2,
-                            width: size.width, height: size.height)
-        card.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
-        backdrop.addSubview(card)
-        addSubview(backdrop)
-        voicePreview = backdrop
-        window?.makeFirstResponder(card)
+        let bar = NSHostingView(rootView: MacVoicePreviewView(controller: voiceController))
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.sizingOptions = [.intrinsicContentSize]
+        addSubview(bar)
+        let widthCap = bar.widthAnchor.constraint(equalToConstant: 620)
+        widthCap.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            bar.centerXAnchor.constraint(equalTo: centerXAnchor),
+            bar.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -10),
+            bar.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            bar.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+            widthCap,
+        ])
+        voicePreview = bar
     }
 
     func dismissVoicePreview() {
         voicePreview?.removeFromSuperview()
         voicePreview = nil
+        focusActiveSurface()
     }
 }
 #endif

@@ -146,6 +146,21 @@ extension GhosttyTiledPaneHost {
         activePaneID.flatMap { cells[$0]?.surface }
     }
 
+    func focusActiveSurface() {
+        if let surface = activeSurface {
+            window?.makeFirstResponder(surface)
+        }
+    }
+
+    @objc public func toggleComposer(_ sender: Any?) {
+        if voiceController.showPreview {
+            voiceController.cancelPreview()
+        } else {
+            voiceController.readScreenText = { [weak self] in self?.activeSurface?.readScrollback() }
+            voiceController.beginPreview(streamed: "")
+        }
+    }
+
     @objc public func findInPane(_ sender: Any?) {
         activeSurface?.beginSearch()
     }
@@ -233,6 +248,7 @@ public enum BentoPaneAction {
     public static let splitDuplicate = #selector(GhosttyTiledPaneHost.splitDuplicateCurrent(_:))
     public static let splitPathCommand = #selector(GhosttyTiledPaneHost.splitWithPathCommand(_:))
     public static let findInPane = #selector(GhosttyTiledPaneHost.findInPane(_:))
+    public static let toggleComposer = #selector(GhosttyTiledPaneHost.toggleComposer(_:))
     public static let findNext = #selector(GhosttyTiledPaneHost.findNextMatch(_:))
     public static let findPrevious = #selector(GhosttyTiledPaneHost.findPreviousMatch(_:))
     public static let useSelectionForFind = #selector(GhosttyTiledPaneHost.useSelectionForFind(_:))

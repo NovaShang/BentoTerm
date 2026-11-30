@@ -202,6 +202,15 @@ public final class GhosttyTiledPaneHost: NSView, NSMenuDelegate {
                 if show { self?.presentVoicePreview() } else { self?.dismissVoicePreview() }
             }
             .store(in: &cancellables)
+        voiceController.$previewText
+            .merge(with: voiceController.$previewLoading.map { _ in "" })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.voicePreview?.invalidateIntrinsicContentSize()
+                }
+            }
+            .store(in: &cancellables)
 
         // Re-apply theme/font to live surfaces when the user changes them in
         // Settings. (Colors are app-wide via GhosttyRuntime's config; this picks

@@ -73,6 +73,12 @@ open class VoiceController: ObservableObject {
     /// Public setter: both platforms bind an editor (`$controller.previewText`).
     @Published public var previewText = ""
     @Published public var previewLoading = false
+    /// True while tap-to-dictate in the Composer is actively recording.
+    @Published public private(set) var isDictating = false
+
+    /// Snapshot of `previewText` before the current voice recording began, so
+    /// spoken words append to existing Composer text instead of overwriting it.
+    private var draftBeforeVoice = ""
 
     /// Fired with the final utterance + direction (unless cancelled/empty).
     public var onResult: ((VoiceInputResult) -> Void)?
@@ -129,6 +135,10 @@ open class VoiceController: ObservableObject {
     /// Begin hold-to-talk, anchored at a screen point (y-down, see type doc).
     open func begin(originScreen: CGPoint) {
         guard !isRecording else { return }
+        if isDictating {
+            isDictating = false
+            session.cancel()
+        }
         errorDismissTask?.cancel()
         // A press during the previous overlay's fold-away: keep the overlay and
         // replay the intro from wherever it got to, rather than letting the
@@ -136,8 +146,11 @@ open class VoiceController: ObservableObject {
         dismissTask?.cancel()
         isDismissing = false
         self.originScreen = originScreen
+        draftBeforeVoice = showPreview ? previewText : ""
         isRecording = true
         showOverlay = true
+        showPreview = true
+        previewLoading = false
         transcript = ""
         activeDirection = .none
         fingerOffset = .zero
@@ -146,7 +159,11 @@ open class VoiceController: ObservableObject {
         feedback.recordingStarted()
         // The shared VoiceSession handles permissions + engine selection + audio.
         session.start(
-            onPartial: { [weak self] t in self?.transcript = t },
+            onPartial: { [weak self] t in
+                guard let self else { return }
+                self.transcript = t
+                self.previewText = Self.combinedDraft(base: self.draftBeforeVoice, spoken: t)
+            },
             onError: { [weak self] msg in self?.fail(msg) })
     }
 
@@ -191,16 +208,32 @@ open class VoiceController: ObservableObject {
         if dir == .down {
             session.cancel()
             feedback.cancelled()
+            cancelPreview()
             return
         }
-        // up / none → resolve the reliable final in the background.
+        if dir == .none {
+            // Releasing in place keeps the Composer open so the user can
+            // continue editing, refining the just-spoken segment in the background.
+            let streamed = session.currentTranscript
+            session.cancel()
+            beginPreview(streamed: streamed)
+            return
+        }
+        // up → send (including any pre-existing draft) and close the Composer.
+        let base = draftBeforeVoice
+        draftBeforeVoice = ""
+        showPreview = false
+        previewLoading = false
+        previewText = ""
         Task { [weak self] in
             guard let self else { return }
             let lang = speechLanguageHint(for: UserDefaults.standard.string(forKey: "speech_locale") ?? "auto")
             let text = await self.session.finish(language: lang)
-            guard !text.isEmpty else { return }
+            let final = Self.combinedDraft(base: base, spoken: text)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !final.isEmpty else { return }
             self.feedback.sent()
-            self.onResult?(VoiceInputResult(text: text, direction: dir))
+            self.onResult?(VoiceInputResult(text: final, direction: dir))
         }
     }
 
@@ -293,32 +326,100 @@ open class VoiceController: ObservableObject {
     /// higher-accuracy batch transcription. On the Apple engine (no PCM) the user
     /// just edits the streamed text.
     open func beginPreview(streamed: String) {
-        previewText = streamed
-        previewLoading = session.refineRecordedPCM(screenText: readScreenText?()) { better in
-            if let better, !better.isEmpty { self.previewText = better }
+        let base = draftBeforeVoice
+        previewText = Self.combinedDraft(base: base, spoken: streamed)
+        previewLoading = session.refineRecordedPCM(screenText: readScreenText?()) { [weak self] better in
+            guard let self else { return }
+            if let better, !better.isEmpty {
+                self.previewText = Self.combinedDraft(base: base, spoken: better)
+            }
             self.previewLoading = false
         }
         showPreview = true
     }
 
-    /// Send the (possibly edited) preview text to the active pane (insert + send).
+    /// Tap-to-dictate inside the Composer: first tap starts recording into the
+    /// draft (appending to existing text); second tap stops and refines.
+    open func toggleDictation() {
+        guard !isRecording else { return }
+        if isDictating {
+            isDictating = false
+            let base = draftBeforeVoice
+            let streamed = session.currentTranscript
+            session.cancel()
+            previewText = Self.combinedDraft(base: base, spoken: streamed)
+            previewLoading = session.refineRecordedPCM(screenText: readScreenText?()) { [weak self] better in
+                guard let self else { return }
+                if let better, !better.isEmpty {
+                    self.previewText = Self.combinedDraft(base: base, spoken: better)
+                }
+                self.previewLoading = false
+            }
+        } else {
+            isDictating = true
+            draftBeforeVoice = previewText
+            showPreview = true
+            previewLoading = false
+            feedback.prepare()
+            feedback.recordingStarted()
+            session.start(
+                onPartial: { [weak self] t in
+                    guard let self, self.isDictating else { return }
+                    self.previewText = Self.combinedDraft(base: self.draftBeforeVoice, spoken: t)
+                },
+                onError: { [weak self] msg in
+                    self?.isDictating = false
+                    self?.fail(msg)
+                }
+            )
+        }
+    }
+
+    /// Send the (possibly edited) composer text to the active pane (insert + send).
     open func sendPreview() {
+        sendPreview(submit: true)
+    }
+
+    /// Send the (possibly edited) composer text to the active pane.
+    open func sendPreview(submit: Bool) {
+        if isDictating {
+            isDictating = false
+            session.cancel()
+        }
         let text = previewText.trimmingCharacters(in: .whitespacesAndNewlines)
         showPreview = false
         previewLoading = false
+        previewText = ""
+        draftBeforeVoice = ""
         guard !text.isEmpty else {
             dlog("[voice] sendPreview EMPTY — previewText='\(previewText)'")
             return
         }
         feedback.sent()
-        onResult?(VoiceInputResult(text: text, direction: .up))
+        onResult?(VoiceInputResult(text: text, direction: submit ? .up : .none))
     }
 
     /// Dismiss the preview without sending.
     open func cancelPreview() {
+        if isDictating {
+            isDictating = false
+            session.cancel()
+        }
         showPreview = false
         previewLoading = false
         previewText = ""
+        draftBeforeVoice = ""
+    }
+
+    static func combinedDraft(base: String, spoken: String) -> String {
+        guard !spoken.isEmpty else { return base }
+        guard !base.isEmpty else { return spoken }
+        if let last = base.last, !last.isWhitespace,
+           let first = spoken.first, !first.isWhitespace,
+           last.isASCII && first.isASCII {
+            return base + " " + spoken
+        }
+        return base + spoken
     }
 
     // MARK: - Error

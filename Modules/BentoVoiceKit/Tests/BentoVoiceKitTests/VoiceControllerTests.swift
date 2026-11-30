@@ -26,13 +26,16 @@ struct VoiceControllerTests {
         /// staying lit) hold the final resolution open with it.
         var finishWaits = false
         private var finishContinuation: CheckedContinuation<Void, Never>?
+        private var partialHandler: (@MainActor (String) -> Void)?
 
         func prewarm() { prewarmCount += 1 }
         func start(onPartial: @escaping @MainActor (String) -> Void,
                    onError: @escaping @MainActor (String) -> Void) {
             startCount += 1
+            partialHandler = onPartial
             if let m = errorOnStart { onError(m) }
         }
+        func emitPartial(_ text: String) { partialHandler?(text) }
         func finish(language: String) async -> String {
             finishLanguage = language
             if finishWaits {
@@ -128,6 +131,8 @@ struct VoiceControllerTests {
         c.end()
         #expect(s.cancelCount == 1)
         #expect(!c.isRecording)
+        #expect(!c.showPreview, "cancelling closes the Composer")
+        #expect(c.previewText == "")
         #expect(c.isDismissing, "overlay plays its outro before it goes")
         #expect(c.activeDirection == .down, "the cancelled target is the last thing to leave")
         await waitFor { !c.showOverlay }
@@ -164,6 +169,7 @@ struct VoiceControllerTests {
         #expect(result?.direction == .up)
         #expect(s.finishLanguage != nil, "finish called with a language hint")
         #expect(!c.isRecording)
+        #expect(!c.showPreview, "sending closes the Composer")
         await waitFor { !c.showOverlay }         // after the outro
         #expect(!c.showOverlay)
     }
@@ -195,16 +201,58 @@ struct VoiceControllerTests {
         #expect(result?.text == "ls")
     }
 
-    @Test func noneSendsPlainText() async {
+    @Test func noneOpensComposerWithStreamedTranscript() async {
         let (c, s) = makeController()
-        s.finishResult = "echo hi"
+        s.currentTranscript = "echo hi"
         var result: VoiceInputResult?
         c.onResult = { result = $0 }
         c.begin(originScreen: .zero)
-        c.end()                                    // no movement → .none
-        await waitFor { result != nil }
+        c.end()                                    // no movement → .none → Composer
+        #expect(s.cancelCount == 1)
+        #expect(c.showPreview)
+        #expect(c.previewText == "echo hi")
+        #expect(result == nil, "waits for user to send or cancel in Composer")
+        c.sendPreview()
         #expect(result?.text == "echo hi")
-        #expect(result?.direction == VoiceDirection.none)
+        #expect(result?.direction == .up)
+        #expect(!c.showPreview)
+    }
+
+    @Test func beginAppendsToExistingComposerDraft() async {
+        let (c, s) = makeController()
+        c.previewText = "git"
+        c.showPreview = true
+        s.finishResult = "status"
+        var result: VoiceInputResult?
+        c.onResult = { result = $0 }
+        c.begin(originScreen: .zero)
+        #expect(c.showPreview)
+        s.emitPartial("stat")
+        #expect(c.previewText == "git stat")
+        c.update(toScreen: .init(x: 0, y: -80))  // .up → send combined + close
+        c.end()
+        #expect(!c.showPreview)
+        await waitFor { result != nil }
+        #expect(result?.text == "git status")
+        #expect(result?.direction == .up)
+    }
+
+    @Test func toggleDictationAppendsAndStopsWithoutSending() {
+        let (c, s) = makeController()
+        c.previewText = "hello"
+        c.showPreview = true
+        var result: VoiceInputResult?
+        c.onResult = { result = $0 }
+        c.toggleDictation()
+        #expect(c.isDictating)
+        s.emitPartial("world")
+        #expect(c.previewText == "hello world")
+        s.currentTranscript = "world"
+        c.toggleDictation()
+        #expect(!c.isDictating)
+        #expect(c.showPreview)
+        #expect(c.previewText == "hello world")
+        #expect(result == nil)
     }
 
     @Test func emptyTranscriptSilentlyReturns() async {
