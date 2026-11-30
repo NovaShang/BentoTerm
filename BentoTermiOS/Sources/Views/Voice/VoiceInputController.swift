@@ -194,111 +194,41 @@ struct FloatingKeyboardBar<Content: View>: View {
 
 struct ComposeBar: View {
     @ObservedObject var controller: VoiceInputController
-    @FocusState private var focused: Bool
     /// Keyboard top edge in global (screen) coordinates; nil while hidden.
     /// Tracked once by the terminal host, shared with the quick-keys bar.
     var keyboardTopGlobal: CGFloat?
 
-    private var isEmpty: Bool {
-        controller.previewText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
     var body: some View {
         FloatingKeyboardBar(keyboardTopGlobal: keyboardTopGlobal,
                             onHeightChanged: { controller.composeBarHeight = $0 }) {
-            bar
-        }
-        .onAppear { focused = true }
-    }
+            VoiceComposerView(
+                controller: controller,
+                placeholder: controller.isManualCompose ? "输入并发送" : "输入或修改…",
+                submitWithNewline: true
+            ) {
+                HStack(spacing: 2) {
+                    Button { controller.cancelPreview() } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityIdentifier("compose.cancel")
 
-    /// Floating liquid-glass composer: no full-width slab, just glass elements
-    /// hovering over the (still visible) terminal — any sliver of content
-    /// showing between bar and keyboard reads as intentional, not as a gap.
-    private var bar: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if controller.previewLoading {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("识别中…")
-                        .font(.footnote)
-                        .foregroundStyle(Color.bentoInkDim)
+                    Button { controller.switchToRawKeyboard() } label: {
+                        Image(systemName: "terminal")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 32, height: 32)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityIdentifier("compose.raw")
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .modifier(GlassChrome(shape: .capsule))
             }
-            inputRow
-        }
-        .padding(.horizontal, 12)
-    }
-
-    /// The compose row's elements are INDEPENDENT glass shapes (no
-    /// GlassEffectContainer fusion) — the same element language as the
-    /// quick-keys bar's independent circles + capsule (2026-08-02 unification:
-    /// both bars must look like the same family).
-    private var inputRow: some View {
-        inputRowContent
-    }
-
-    private var inputRowContent: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            Button { controller.cancelPreview() } label: {
-                // Same chevron as the accessory bar's dismiss-keyboard circle —
-                // closing the bar hides the keyboard too. Same 40pt glass
-                // circle language as the quick-keys bar.
-                Image(systemName: "keyboard.chevron.compact.down")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.bentoInk)
-                    .frame(width: 40, height: 40)
-            }
-            .modifier(GlassChrome(shape: .circle))
-            .accessibilityIdentifier("compose.cancel")
-
-            // One-tap escape to the raw keyboard for interactive/TUI typing
-            // (vim, mid-command Tab, etc.) — the minority case the bar can't
-            // serve. The `terminal` glyph (vs the bar's keyboard chevrons)
-            // says "type straight into the terminal", not "keyboard mode".
-            Button { controller.switchToRawKeyboard() } label: {
-                Image(systemName: "terminal")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.bentoInk)
-                    .frame(width: 40, height: 40)
-            }
-            .modifier(GlassChrome(shape: .circle))
-            .accessibilityIdentifier("compose.raw")
-
-            TextField(controller.isManualCompose ? "输入并发送" : "",
-                      text: $controller.previewText, axis: .vertical)
-                .lineLimit(1...5)
-                .font(.body)
-                .foregroundStyle(Color.bentoInk)
-                .tint(Color.bentoEmerald)
-                .focused($focused)
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .modifier(GlassChrome(shape: .field))
-
-            Button { controller.toggleDictation() } label: {
-                Image(systemName: controller.isDictating ? "mic.fill" : "mic")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(controller.isDictating ? .white : Color.bentoInk)
-                    .frame(width: 40, height: 40)
-            }
-            .modifier(GlassChrome(shape: .circle, tint: controller.isDictating ? .red : nil))
-            .accessibilityIdentifier("compose.dictate")
-
-            Button { controller.sendPreview() } label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isEmpty ? Color.bentoInkDim : .white)
-                    .frame(width: 40, height: 40)
-            }
-            .modifier(GlassChrome(shape: .circle, tint: isEmpty ? nil : Color.bentoEmerald))
-            .disabled(isEmpty)
-            .accessibilityIdentifier("compose.send")
+            .padding(.horizontal, 12)
         }
     }
-
 }
 
 /// Liquid-glass chrome for the compose bar's elements on iOS 26+, falling back

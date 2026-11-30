@@ -15,10 +15,12 @@ import BentoUISharedKit
 /// dies with this screen.
 struct TerminalWrapperView: View {
     @ObservedObject var viewModel: TerminalViewModel
+    var onBack: (() -> Void)? = nil
     @StateObject private var voiceController: VoiceInputController
 
-    init(viewModel: TerminalViewModel) {
+    init(viewModel: TerminalViewModel, onBack: (() -> Void)? = nil) {
         self.viewModel = viewModel
+        self.onBack = onBack
         _voiceController = StateObject(wrappedValue: VoiceInputController())
     }
 
@@ -48,11 +50,6 @@ struct TerminalWrapperView: View {
     /// terminal, see `chrome`).
     @State private(set) var isFullscreen = false
     @State private var sizingResolved = false
-    @State var showMixedFlattenAlert = false
-    /// The one-shot notice for something the app did on the user's behalf
-    /// (see `applyPhoneFocusDefault`). Nil when there is nothing to say.
-    @State private var tipToast: String?
-    private let tips = TipCenter.shared
     @State var pendingCloseWindow: TmuxWindowID?
     /// Kill Session is destructive AND irreversible (every window/pane dies), so
     /// it goes through a confirmation before it runs.
@@ -60,9 +57,6 @@ struct TerminalWrapperView: View {
     /// A take-over waiting on confirmation — set only when a NAMED device is
     /// being dispossessed (see `SessionSizeMismatch.needsConfirmation`).
     @State private var pendingSizeTakeover: SessionSizeMismatch?
-    /// iPad only: which split-view columns are up. Driven by the mode, never by
-    /// the user (see `syncSidebarVisibility`).
-    @State private var sidebarVisibility: NavigationSplitViewVisibility = .detailOnly
     /// Reaches the live pane container (see PaneContainerBridge).
     @StateObject var paneBridge = PaneContainerBridge()
 
@@ -143,11 +137,10 @@ struct TerminalWrapperView: View {
     /// phone (compact width) uses the bottom window tab bar instead.
     var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
-    /// Bottom window tab bar: List mode's switcher on compact-width devices.
-    /// Pure navigation chrome — the terminal above keeps showing the CURRENT
-    /// window; tapping a tab is select-window only (zero zoom, zero resize).
+    /// Bottom window/pane tab bar on compact-width devices (iPhone compensation
+    /// for not having a persistent sidebar).
     private var showsWindowTabs: Bool {
-        viewModel.isTmuxReady && viewModel.sessionMode == .list && !isRegularWidth
+        viewModel.isTmuxReady && !isRegularWidth
     }
 
     /// The file browser roots at a tmux pane's working directory. (A plain
@@ -159,7 +152,7 @@ struct TerminalWrapperView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .alert("Connection Error", isPresented: $viewModel.showError) {
                 Button("Retry") { viewModel.retry() }
-                Button("Dismiss", role: .cancel) { dismiss() }
+                Button("Dismiss", role: .cancel) { leaveSession() }
             } message: {
                 Text(viewModel.errorMessage ?? "Unknown error")
             }
@@ -201,7 +194,7 @@ struct TerminalWrapperView: View {
                     // tears the connection down (see `killSession`), and holding
                     // the alert open for that round trip would look like a hang.
                     Task { await viewModel.killSession() }
-                    dismiss()
+                    leaveSession()
                 }
                 Button("Cancel", role: .cancel) { }
             } message: {
@@ -220,7 +213,7 @@ struct TerminalWrapperView: View {
     /// The terminal plus its floating chrome, kept separate from the modal
     /// chain so the compiler can type-check each half on its own.
     private var terminalChrome: some View {
-        chrome
+        terminalDetail
             .ignoresSafeArea(.keyboard)
             .onAppear {
                 wireVoiceController()
@@ -235,84 +228,11 @@ struct TerminalWrapperView: View {
             // plain shell screen.
             .modifier(TerminalInputOverlays(voiceController: voiceController,
                                             paneBridge: paneBridge))
-            .overlay(alignment: .top) { tipToastView }
     }
 
-    /// Everything sizing-related now comes from the server (the view model
-    /// adopts `window-size` + `@bento_size_owner` on attach), so first connect
-    /// has nothing to resolve and — critically — nothing to WRITE. Writing a
-    /// local default here is what let this device silently overrule a policy
-    /// another device had chosen for the shared session.
     private func resolveSizing() {
         guard !sizingResolved, viewModel.isTmuxReady else { return }
         sizingResolved = true
-        applyPhoneFocusDefault()
-    }
-
-    /// Phones open a multi-pane tiling in Focus by default — an act-and-inform
-    /// default instead of the old "Open in Focus Mode?" prompt. The transform
-    /// is lossless and one toggle away from reversal, which is what makes the
-    /// silent default safe. Complex external layouts (setMode returns false
-    /// without force) are left untouched — never auto-flatten.
-    private func applyPhoneFocusDefault() {
-        guard UIDevice.current.userInterfaceIdiom == .phone,
-              viewModel.isTmuxReady,
-              viewModel.sessionStructure == .tiled,
-              viewModel.paneViewModels.count > 1,
-              !UserDefaults.standard.bool(forKey: "listModePrompt.\(sessionKey)")
-        else { return }
-        UserDefaults.standard.set(true, forKey: "listModePrompt.\(sessionKey)")
-        Task {
-            let ok = await viewModel.setMode(.list)
-            if ok, tips.consume(.focusAutoSwitch) {
-                showTipToast("Opened in Focus: each pane is now its own tmux window. Switch back to Parallel any time — nothing was closed.")
-            }
-        }
-    }
-
-    /// Show a transient, non-blocking toast (auto-hides).
-    private func showTipToast(_ text: String) {
-        withAnimation { tipToast = text }
-        Task {
-            try? await Task.sleep(for: .seconds(5))
-            withAnimation { if tipToast == text { tipToast = nil } }
-        }
-    }
-
-    /// The session's chrome.
-    ///
-    /// iPad (regular width) uses the platform's split view, which is what makes
-    /// the sidebar a full-height floating panel and gives EACH COLUMN its own
-    /// toolbar — so the back button lands in the content region beside the
-    /// sidebar rather than in a banner stretched over both (Files, Notes and
-    /// Mail all read this way). The pushed navigation bar is hidden here for
-    /// exactly that reason: one full-width bar above two columns reads as a lid
-    /// over the UI, and it pushed the sidebar down out of the top.
-    ///
-    /// The phone has no sidebar, so it keeps the plain pushed bar. The branch is
-    /// on SIZE CLASS, not on mode — it never flips under a live session, so the
-    /// terminal is never remounted (and no PTY resized) by it.
-    @ViewBuilder
-    private var chrome: some View {
-        if isRegularWidth {
-            NavigationSplitView(columnVisibility: $sidebarVisibility) {
-                WindowSidebar(viewModel: viewModel,
-                              pathContextProvider: { paneBridge.container?.focusedPathPreviewContext() })
-                    .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
-                    // The sidebar is mode-driven, never user-toggled (the same
-                    // rule the macOS window follows), so there's nothing for a
-                    // toggle button to mean.
-                    .toolbar(removing: .sidebarToggle)
-            } detail: {
-                terminalDetail
-            }
-            .navigationSplitViewStyle(.balanced)
-            .toolbar(.hidden, for: .navigationBar)
-            .onAppear { syncSidebarVisibility() }
-            .onChange(of: showsWindowSidebar) { _, _ in syncSidebarVisibility() }
-        } else {
-            terminalDetail
-        }
     }
 
     /// The terminal plus (on the phone) the window tab bar — the split view's
@@ -352,30 +272,28 @@ struct TerminalWrapperView: View {
         // back + session-switcher on the left, the mode switch centered, the ⋯
         // menu on the right. HostSessionsView stops hiding the nav bar for this.
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(!isRegularWidth)
         // Transparent nav bar: the terminal background flows through so the top
         // fuses with the terminal instead of wearing the opaque app-shell color.
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: backTapped) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 17, weight: .semibold))
+            if !isRegularWidth {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: backTapped) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .accessibilityLabel("Sessions")
                 }
-                .accessibilityLabel("Sessions")
             }
             if isRegularWidth {
                 ToolbarItem(placement: .topBarLeading) {
                     sessionTitle
                 }
-                // The centre already belongs to Parallel|Focus here, and the bar
-                // is wide enough to carry the banner beside the session name.
                 ToolbarItem(placement: .topBarLeading) {
                     if let mismatch = viewModel.sessionSizeMismatch {
                         sizeMismatchBanner(mismatch)
                     }
-                }
-                ToolbarItem(placement: .principal) {
-                    if showsModeSwitch { modeToggle }
                 }
             } else {
                 // A phone's bar has one usable slot. While the canvas is
@@ -436,18 +354,6 @@ struct TerminalWrapperView: View {
         }
     }
 
-    /// The sidebar is MODE-driven, never user-toggled (same rule as the macOS
-    /// window): it exists exactly when List mode has a wide enough screen.
-    private var showsWindowSidebar: Bool {
-        viewModel.isTmuxReady && viewModel.sessionMode == .list && isRegularWidth
-    }
-
-    private func syncSidebarVisibility() {
-        let want: NavigationSplitViewVisibility = showsWindowSidebar ? .all : .detailOnly
-        guard sidebarVisibility != want else { return }
-        withAnimation { sidebarVisibility = want }
-    }
-
     private var terminalSurface: some View {
         SinglePaneSurface(
             viewModel: viewModel,
@@ -455,6 +361,7 @@ struct TerminalWrapperView: View {
             sizingMode: viewModel.sizingMode,
             sizingOwnerIsMe: viewModel.sizingOwnerIsMe,
             isFullscreen: isFullscreen,
+            forceSinglePane: !isRegularWidth,
             bridge: paneBridge
         )
     }
@@ -525,40 +432,6 @@ struct TerminalWrapperView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(mismatch.summary) \(mismatch.actionTitle).")
-    }
-
-    // MARK: - Notice toast
-
-    /// Transient top toast (the Focus default's one-time notice).
-    @ViewBuilder
-    private var tipToastView: some View {
-        if let text = tipToast {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "info.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.bentoEmerald)
-                    .padding(.top, 1)
-                Text(text)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.bentoInk)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(maxWidth: 420)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.bentoSurface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.bentoBorder, lineWidth: 1)
-            )
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .onTapGesture { withAnimation { tipToast = nil } }
-        }
     }
 }
 

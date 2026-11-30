@@ -88,53 +88,29 @@ struct BentoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack(path: $sessionManager.navigationPath) {
-                HomeView()
-                    // Depth = 1: the terminal is the only pushed destination.
-                    // Everything else in the pre-session world is a sheet off
-                    // Home (create, host editor, settings).
-                    .navigationDestination(for: BentoRoute.self) { route in
-                        switch route {
-                        case .terminal(let key):
-                            if let entry = sessionManager.activeSessions
-                                .first(where: { $0.key == key }) {
-                                // Plain or tmux is decided here, once: each
-                                // gets its own screen, so neither has to ask.
-                                // The terminal supplies its own back item;
-                                // only the default button is hidden.
-                                if entry.viewModel.isPlainSession {
-                                    PlainShellView(viewModel: entry.viewModel, sessionKey: key)
-                                        .navigationBarBackButtonHidden()
-                                } else {
-                                    TerminalWrapperView(viewModel: entry.viewModel)
-                                        .navigationBarBackButtonHidden()
-                                }
-                            }
-                        }
-                    }
-            }
-            .environmentObject(hostStore)
-            .environmentObject(sessionManager)
-            .preferredColorScheme(preferredScheme)
-            .modifier(SystemAppearanceSync())
-            // The app's accent. System chrome everywhere else, but one brand
-            // colour for controls — dropping this left buttons system-blue
-            // while status dots and marks stayed green, which just read as
-            // inconsistent.
-            .tint(Color.bentoEmerald)
-            .onChange(of: scenePhase) { _, newPhase in
-                sessionManager.handleScenePhaseChange(newPhase)
-            }
-            .onOpenURL { url in
-                handleDeepLink(url)
-            }
+            RootNavigationView()
+                .environmentObject(hostStore)
+                .environmentObject(sessionManager)
+                .preferredColorScheme(preferredScheme)
+                .modifier(SystemAppearanceSync())
+                // The app's accent. System chrome everywhere else, but one brand
+                // colour for controls — dropping this left buttons system-blue
+                // while status dots and marks stayed green, which just read as
+                // inconsistent.
+                .tint(Color.bentoEmerald)
+                .onChange(of: scenePhase) { _, newPhase in
+                    sessionManager.handleScenePhaseChange(newPhase)
+                }
+                .onOpenURL { url in
+                    handleDeepLink(url)
+                }
         }
     }
 
     /// Handles `bento://session/<hostID>` and `bento://app`.
     ///
     /// Same routing rule as everything else that enters a session: attached
-    /// → push the terminal; known host but not attached → hand the create
+    /// → select the terminal; known host but not attached → hand the create
     /// sheet a request (it re-enumerates live).
     private func handleDeepLink(_ url: URL) {
         guard url.scheme == "bento" else { return }
@@ -145,12 +121,12 @@ struct BentoApp: App {
             guard let idString = path.dropFirst().first,
                   let uuid = UUID(uuidString: idString) else { return }
             if let entry = sessionManager.activeSessions.first(where: { $0.key.hostID == uuid }) {
-                sessionManager.navigationPath = [.terminal(entry.key)]
+                sessionManager.selectedSessionKey = entry.key
             } else if hostStore.hosts.contains(where: { $0.id == uuid }) {
                 sessionManager.openRequest = OpenRequest(hostID: uuid)
             }
         case "app":
-            sessionManager.navigationPath = []
+            sessionManager.selectedSessionKey = nil
         default:
             break
         }

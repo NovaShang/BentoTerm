@@ -17,12 +17,16 @@ struct PlainShellView: View {
     @ObservedObject var viewModel: TerminalViewModel
     /// The SessionManager entry this screen closes.
     let sessionKey: SessionKey
+    var onBack: (() -> Void)? = nil
 
     @StateObject private var voiceController = VoiceInputController()
     @StateObject private var paneBridge = PaneContainerBridge()
     @EnvironmentObject private var sessionManager: SessionManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showSettings = false
+
+    private var isRegularWidth: Bool { horizontalSizeClass == .regular }
 
     var body: some View {
         ZStack {
@@ -40,14 +44,19 @@ struct PlainShellView: View {
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(!isRegularWidth)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 17, weight: .semibold))
+            if !isRegularWidth {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        if let onBack { onBack() } else { dismiss() }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .accessibilityLabel("Sessions")
                 }
-                .accessibilityLabel("Sessions")
             }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
@@ -95,6 +104,6 @@ struct PlainShellView: View {
 
     private func close() {
         sessionManager.disconnect(key: sessionKey)
-        dismiss()
+        if let onBack { onBack() } else { dismiss() }
     }
 }

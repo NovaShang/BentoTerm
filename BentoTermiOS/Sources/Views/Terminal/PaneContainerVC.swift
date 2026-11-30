@@ -116,6 +116,11 @@ final class PaneContainerVC: UIViewController {
     var sizingOwnerIsMe = false {
         didSet { if oldValue != sizingOwnerIsMe { view.setNeedsLayout() } }
     }
+    /// Compact widths (iPhone) render client-side single pane without mutating
+    /// tmux's shared window/pane layout.
+    var forceSinglePane = false {
+        didSet { if oldValue != forceSinglePane { view.setNeedsLayout() } }
+    }
 
     /// Is the window's size decided somewhere other than this viewport? Then
     /// the page is the window's natural cell size and we letterbox/pan, rather
@@ -369,9 +374,12 @@ final class PaneContainerVC: UIViewController {
             self?.viewModel?.selectPane(paneID)
             self?.showFindBar(prefill: prefill)
         }
-        // Split entries only exist in Tiled mode — in List a split would build
-        // a third shape, so the pane menu hides them (checked at menu-open).
-        vc.showsSplitActions = { [weak self] in self?.viewModel?.sessionMode == .tiled }
+        // Split entries only exist when not in forced single-pane mode and
+        // in Tiled mode — on compact widths or Focus mode, split actions stay hidden.
+        vc.showsSplitActions = { [weak self] in
+            guard let self else { return false }
+            return !self.forceSinglePane && self.viewModel?.sessionMode == .tiled
+        }
         vc.moveTargets = { [weak self] in
             guard let vm = self?.viewModel else { return [] }
             Task { await vm.refreshTmuxSessions() }   // warm for the next open
@@ -506,9 +514,9 @@ final class PaneContainerVC: UIViewController {
 
     // MARK: - Layout
 
-    /// Whether we're showing a single full pane (zoomed focus or non-tmux).
+    /// Whether we're showing a single full pane (forced on iPhone, zoomed focus, or non-tmux).
     var isFocusLayout: Bool {
-        singlePaneVC != nil || viewModel?.zoomedPaneID != nil
+        forceSinglePane || singlePaneVC != nil || viewModel?.zoomedPaneID != nil
             || (viewModel?.paneViewModels.count ?? 0) <= 1
     }
 

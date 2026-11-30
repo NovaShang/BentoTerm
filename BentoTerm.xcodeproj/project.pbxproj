@@ -62,7 +62,6 @@
 		6ED0F617C09996750B4458A9 /* BentoUISharedKit in Frameworks */ = {isa = PBXBuildFile; productRef = F19694B3F0BE043605E42DAF /* BentoUISharedKit */; };
 		7092D16C3A8FDB9DCD1CDDE4 /* BentoTmuxKit in Frameworks */ = {isa = PBXBuildFile; productRef = A250BE2157FB492A858A3974 /* BentoTmuxKit */; };
 		717EFF5EF6601382EDA82A1A /* MacKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06F422BAC36C23B8F22B665 /* MacKeychain.swift */; };
-		75C91E91FFD4D63CDDB272A5 /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB216D478BA58A44F2461265 /* HostListView.swift */; };
 		75CEFD2DE90805D3B668596E /* BentoTmuxKit in Frameworks */ = {isa = PBXBuildFile; productRef = 00DBBAFF2CD49BC5C1889E22 /* BentoTmuxKit */; };
 		776234443B07EFAA0E5DA03D /* GhosttyTiledPaneHost+PaneMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE33787493FF1E11362F122 /* GhosttyTiledPaneHost+PaneMenu.swift */; };
 		793AA15295E0E10B8EAD0EBC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 65672D777444AB77E35217FF /* Assets.xcassets */; };
@@ -71,6 +70,7 @@
 		7C7DAFD3F0B93180F263622B /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27D86F2E4B8D192F26BA4668 /* AppUpdater.swift */; };
 		7D477DCD73809DBD639B8512 /* BentoFilePreviewKit in Frameworks */ = {isa = PBXBuildFile; productRef = 319A52309BFA3E7016C52DC9 /* BentoFilePreviewKit */; };
 		7DE7D8D496CED67BDEACE340 /* WelcomeFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9DBB6D03D227C62D3B9816 /* WelcomeFlowView.swift */; };
+		7F41810F5BB2BDF224DF5B14 /* RootNavigationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 276860A598CDCABA339D85B7 /* RootNavigationView.swift */; };
 		80286A765E00BB52E3632F4A /* MacTerminalNotifier_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50BD4A397CDDEC4A178A944 /* MacTerminalNotifier_macOS.swift */; };
 		857879E5CE19BB26EC28E027 /* PaneCellView_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 137CA54BB9213F0983EDA147 /* PaneCellView_macOS.swift */; };
 		870E930C9DDB0A987B78CCF7 /* GhosttyTerminalWindow_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7364E154E2E25F681044EB28 /* GhosttyTerminalWindow_macOS.swift */; };
@@ -175,6 +175,7 @@
 		20AB11BD664F5EEC9FF5456E /* BentoGhosttyKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BentoGhosttyKit; path = Modules/BentoGhosttyKit; sourceTree = SOURCE_ROOT; };
 		20ABA039CA5C62AB1E985FA5 /* DividerOverlay_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DividerOverlay_macOS.swift; sourceTree = "<group>"; };
 		25C7E941686F26D4D83EDE73 /* SSHHostMenu_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHHostMenu_macOS.swift; sourceTree = "<group>"; };
+		276860A598CDCABA339D85B7 /* RootNavigationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootNavigationView.swift; sourceTree = "<group>"; };
 		276B9E81C4425485CE302A5D /* PaneContainerVC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneContainerVC.swift; sourceTree = "<group>"; };
 		27D86F2E4B8D192F26BA4668 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		27FDF7A577E7F0726773B883 /* BentoTerminalWindow_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BentoTerminalWindow_macOS.swift; sourceTree = "<group>"; };
@@ -245,7 +246,6 @@
 		C7322EC33647BBEDDD3B38FE /* BentoUISharedKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BentoUISharedKit; path = Modules/BentoUISharedKit; sourceTree = SOURCE_ROOT; };
 		C8A93C8F7766BB9121338FE8 /* BentoSessionKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BentoSessionKit; path = Modules/BentoSessionKit; sourceTree = SOURCE_ROOT; };
 		C924A57EB55D22991ED5C268 /* TmuxCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TmuxCLI.swift; sourceTree = "<group>"; };
-		CB216D478BA58A44F2461265 /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
 		D26F9C9FDF4D15C351A914AC /* PaneContainerVC+FloatingToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PaneContainerVC+FloatingToolbar.swift"; sourceTree = "<group>"; };
 		D866D970CE314B7879477AC1 /* PaneContainerVC+Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PaneContainerVC+Layout.swift"; sourceTree = "<group>"; };
 		D8AC2796BCA6E74D2BA8A34A /* SessionTab_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTab_macOS.swift; sourceTree = "<group>"; };
@@ -340,6 +340,7 @@
 			children = (
 				354E6FD3942534D0C0050035 /* Common */,
 				370392034AD139FBF494FB80 /* HostList */,
+				F1C73883E6B016766C279DD9 /* Navigation */,
 				5B542655F327F364951917E9 /* Session */,
 				98CA6899B4EFAF3380D9413F /* Settings */,
 				C2E044EEE42867E0AFEFF164 /* Terminal */,
@@ -361,7 +362,6 @@
 			isa = PBXGroup;
 			children = (
 				8405F2F34D7843E2D5744D01 /* HostEditView.swift */,
-				CB216D478BA58A44F2461265 /* HostListView.swift */,
 				AF9DBB6D03D227C62D3B9816 /* WelcomeFlowView.swift */,
 			);
 			path = HostList;
@@ -615,6 +615,14 @@
 				290C740D8E9D4EB5520195EF /* TmuxResolver.swift */,
 			);
 			path = Services;
+			sourceTree = "<group>";
+		};
+		F1C73883E6B016766C279DD9 /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				276860A598CDCABA339D85B7 /* RootNavigationView.swift */,
+			);
+			path = Navigation;
 			sourceTree = "<group>";
 		};
 		F5399FD825DFE8D43BB346AD /* Services */ = {
@@ -884,7 +892,6 @@
 				1A31B38481D9093A5F3CC4D8 /* FloatingQuickKeysToolbar.swift in Sources */,
 				94815DBFF71E8BF1E3FC403D /* HapticService.swift in Sources */,
 				5CBFE9063A79F51D6BBA8DFE /* HostEditView.swift in Sources */,
-				75C91E91FFD4D63CDDB272A5 /* HostListView.swift in Sources */,
 				61E5DF7D6F0FC268C98CC7E6 /* HostSessionsView.swift in Sources */,
 				8D06A1B9804219BBF4939268 /* HostStore.swift in Sources */,
 				96DE6781B70322DBE7D06697 /* IOSPortForwarder.swift in Sources */,
@@ -899,6 +906,7 @@
 				F39897E25013319B07EC044A /* PaneTitleBar.swift in Sources */,
 				DC746D154B99790BB2FFCF75 /* PathPreviewUI.swift in Sources */,
 				53A198170A19D95283EC5419 /* PlainShellView.swift in Sources */,
+				7F41810F5BB2BDF224DF5B14 /* RootNavigationView.swift in Sources */,
 				579F658013D3E1EA00A182EB /* SSHFailureMessage.swift in Sources */,
 				295807B84441469F8E683805 /* SSHKeyGenerator.swift in Sources */,
 				B418756D40DFD4F138E85173 /* SSHService.swift in Sources */,

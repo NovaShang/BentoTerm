@@ -13,12 +13,6 @@ struct SessionKey: Hashable {
     let tmuxSessionName: String
 }
 
-/// The navigation stack's single push destination. Depth = 1: everything
-/// else in the pre-session world is a sheet off Home, never a pushed screen.
-enum BentoRoute: Hashable {
-    case terminal(SessionKey)
-}
-
 /// What the host sheet should be born with when Home (or a deep link)
 /// routes there: just the host. Creation and attach happen inside the
 /// sheet's own UI.
@@ -47,13 +41,13 @@ final class SessionManager: ObservableObject {
 
     @Published private(set) var activeSessions: [SessionEntry] = []
 
-    /// Driven by `NavigationStack(path:)` in `BentoApp`. One destination
-    /// type only — the terminal — so the stack is exactly Home → Terminal.
-    @Published var navigationPath: [BentoRoute] = []
+    /// Selected live session shown in the `NavigationSplitView` detail column.
+    /// `nil` returns compact navigation (iPhone) to the sidebar.
+    @Published var selectedSessionKey: SessionKey? = nil
 
     /// A host Home should hand to the host sheet. Set by deep links and
-    /// Home's host rows; consumed (and cleared) by HomeView when it
-    /// presents the sheet.
+    /// Host requested via deep link or plain-shell connect; consumed by RootNavigationView
+    /// when presenting the host session picker sheet.
     @Published var openRequest: OpenRequest?
 
     /// True while a no-sheet direct connect (recent tap) is in flight, so
@@ -205,7 +199,7 @@ final class SessionManager: ObservableObject {
     /// shows the alert.
     func openOrStart(session key: SessionKey, host: Host) {
         if existingViewModel(for: key) != nil {
-            navigationPath = [.terminal(key)]
+            selectedSessionKey = key
             return
         }
         // Only tmux sessions can be re-entered by name; a plain shell has
@@ -230,7 +224,7 @@ final class SessionManager: ObservableObject {
             await vm.applyTmuxChoice(.createOrAttach(name: name))
             isStartingSession = false
             RecentLaunchStore.shared.record(host: host, sessionName: name)
-            navigationPath = [.terminal(key)]
+            selectedSessionKey = key
         }
     }
 
@@ -247,6 +241,9 @@ final class SessionManager: ObservableObject {
         }
         cache.removeValue(forKey: key)
         activeSessions.removeAll { $0.key == key }
+        if selectedSessionKey == key {
+            selectedSessionKey = nil
+        }
     }
 
     func disconnectAll() {

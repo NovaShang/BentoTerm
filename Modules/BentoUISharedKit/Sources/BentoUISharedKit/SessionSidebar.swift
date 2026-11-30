@@ -63,10 +63,13 @@ public struct SidebarSessionRow: Identifiable, Equatable, Sendable {
     public let isPlain: Bool
     /// Open in this window, shown or not.
     public let isOpenHere: Bool
+    /// Remembered from a previous run while the host is currently disconnected.
+    public let isCached: Bool
 
     public init(key: String, name: String, subtitle: String, waiting: Int,
                 panes: [SidebarPaneRow], isCurrent: Bool, isLocal: Bool,
-                isOpenElsewhere: Bool, isPlain: Bool = false, isOpenHere: Bool = false) {
+                isOpenElsewhere: Bool, isPlain: Bool = false, isOpenHere: Bool = false,
+                isCached: Bool = false) {
         self.key = key
         self.name = name
         self.subtitle = subtitle
@@ -77,6 +80,7 @@ public struct SidebarSessionRow: Identifiable, Equatable, Sendable {
         self.isOpenElsewhere = isOpenElsewhere
         self.isPlain = isPlain
         self.isOpenHere = isOpenHere
+        self.isCached = isCached
     }
 
     public var id: String { key }
@@ -86,12 +90,31 @@ public struct SidebarSessionRow: Identifiable, Equatable, Sendable {
 public struct SidebarSection: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
+    public let subtitle: String?
     public let sessions: [SidebarSessionRow]
+    public let canAddSession: Bool
+    public let canEditHost: Bool
+    public let canDeleteHost: Bool
+    public let emptyMessage: String?
 
-    public init(id: String, title: String, sessions: [SidebarSessionRow]) {
+    public init(
+        id: String,
+        title: String,
+        subtitle: String? = nil,
+        sessions: [SidebarSessionRow],
+        canAddSession: Bool = false,
+        canEditHost: Bool = false,
+        canDeleteHost: Bool = false,
+        emptyMessage: String? = nil
+    ) {
         self.id = id
         self.title = title
+        self.subtitle = subtitle
         self.sessions = sessions
+        self.canAddSession = canAddSession
+        self.canEditHost = canEditHost
+        self.canDeleteHost = canDeleteHost
+        self.emptyMessage = emptyMessage
     }
 }
 
@@ -120,6 +143,14 @@ public final class SessionSidebarModel: ObservableObject {
     /// has fixed it — `canReleaseSize`).
     public var onReleaseSize: (() -> Void)?
     @Published public var canReleaseSize = false
+
+    public var onNewSessionInSection: ((SidebarSection) -> Void)?
+    public var onNewPlainShellInSection: ((SidebarSection) -> Void)?
+    public var onEditHost: ((SidebarSection) -> Void)?
+    public var onDeleteHost: ((SidebarSection) -> Void)?
+    public var onAddHost: (() -> Void)?
+    @Published public var allowsEmptySelection: Bool = false
+    public var onClearSelection: (() -> Void)?
 
     private var lastCurrentKey: String?
 
@@ -166,34 +197,144 @@ public final class SessionSidebarModel: ObservableObject {
 @MainActor
 public struct SessionSidebar: View {
     @ObservedObject var model: SessionSidebarModel
-    /// The session this app window shows — its rows' menus act on it.
-    @ObservedObject var viewModel: TerminalViewModel
+    /// The session this app window shows — its rows' menus act on it, when one is attached.
+    private let viewModel: TerminalViewModel?
     @StateObject private var actions = WindowActionsState()
 
-    public init(model: SessionSidebarModel, viewModel: TerminalViewModel) {
+    public init(model: SessionSidebarModel, viewModel: TerminalViewModel? = nil) {
         self.model = model
         self.viewModel = viewModel
     }
 
     public var body: some View {
-        List(selection: selection) {
+        let base = List(selection: selection) {
             ForEach(model.sections) { section in
-                if model.sections.count > 1 {
-                    Section(section.title) { content(of: section) }
+                if showsHeader(for: section) {
+                    Section {
+                        content(of: section)
+                    } header: {
+                        sectionHeader(section)
+                    }
                 } else {
                     content(of: section)
                 }
             }
         }
         .listStyle(.sidebar)
-        .windowActionDialogs(viewModel: viewModel, state: actions)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let onAddHost = model.onAddHost {
+                HStack {
+                    Button {
+                        onAddHost()
+                    } label: {
+                        Label("Add SSH Host…", systemImage: "plus.circle")
+                            .font(.callout)
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
+        }
         .animation(.snappy, value: model.sections)
+
+        if let viewModel {
+            base.windowActionDialogs(viewModel: viewModel, state: actions)
+        } else {
+            base
+        }
+    }
+
+    private func showsHeader(for section: SidebarSection) -> Bool {
+        model.sections.count > 1 || section.canAddSession || section.canEditHost || model.onAddHost != nil
+    }
+
+    @ViewBuilder
+    private func sectionHeader(_ section: SidebarSection) -> some View {
+        HStack(spacing: 6) {
+            Text(section.title)
+                .lineLimit(1)
+            if let subtitle = section.subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if section.canAddSession || section.canEditHost || section.canDeleteHost {
+                Menu {
+                    if section.canAddSession {
+                        Button("New tmux Session") { model.onNewSessionInSection?(section) }
+                        if model.onNewPlainShellInSection != nil {
+                            Button("Shell (no tmux)") { model.onNewPlainShellInSection?(section) }
+                        }
+                    }
+                    if section.canEditHost || section.canDeleteHost {
+                        if section.canAddSession { Divider() }
+                        if section.canEditHost {
+                            Button("Edit Host…") { model.onEditHost?(section) }
+                        }
+                        if section.canDeleteHost {
+                            Button("Delete Host…", role: .destructive) { model.onDeleteHost?(section) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: section.canAddSession ? "plus" : "ellipsis")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("\(section.title) actions")
+#if os(macOS)
+                .menuStyle(.borderlessButton)
+#endif
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+        }
+        .contextMenu {
+            if section.canAddSession {
+                Button("New tmux Session") { model.onNewSessionInSection?(section) }
+                if model.onNewPlainShellInSection != nil {
+                    Button("Shell (no tmux)") { model.onNewPlainShellInSection?(section) }
+                }
+            }
+            if section.canEditHost || section.canDeleteHost {
+                if section.canAddSession { Divider() }
+                if section.canEditHost {
+                    Button("Edit Host…") { model.onEditHost?(section) }
+                }
+                if section.canDeleteHost {
+                    Button("Delete Host…", role: .destructive) { model.onDeleteHost?(section) }
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private func content(of section: SidebarSection) -> some View {
-        ForEach(section.sessions) { session in
-            sessionGroup(session)
+        if section.sessions.isEmpty {
+            if section.canAddSession {
+                Button {
+                    model.onNewSessionInSection?(section)
+                } label: {
+                    Label(section.emptyMessage ?? "Connect…", systemImage: "play.circle")
+                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                }
+                .buttonStyle(.plain)
+            } else if let empty = section.emptyMessage, !empty.isEmpty {
+                Text(empty)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        } else {
+            ForEach(section.sessions) { session in
+                sessionGroup(session)
+            }
         }
     }
 
@@ -210,7 +351,7 @@ public struct SessionSidebar: View {
                         .tag(pane.id)
                 }
                 // Reordering moves windows, so only while each pane has its own.
-                .onMove(perform: session.isCurrent && session.panes.allSatisfy { $0.soleWindow != nil }
+                .onMove(perform: session.isCurrent && session.panes.allSatisfy { $0.soleWindow != nil } && viewModel != nil
                         ? { source, offset in moveWindows(source, offset, in: session) } : nil)
             } label: {
                 sessionLabel(session)
@@ -221,11 +362,12 @@ public struct SessionSidebar: View {
 
     private func sessionLabel(_ session: SidebarSessionRow) -> some View {
         SidebarRow {
-            Image(systemName: session.isPlain ? "terminal" : "square.grid.2x2")
+            Image(systemName: session.isPlain ? "terminal" : (session.isCached ? "clock" : "square.grid.2x2"))
                 .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(session.isCached ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
         } title: {
             Text(session.name)
+                .foregroundStyle(session.isCached ? .secondary : .primary)
         } trailing: {
             WaitingCount(count: session.waiting)
         }
@@ -251,12 +393,12 @@ public struct SessionSidebar: View {
         }
         .help(pane.detail)
         .contextMenu {
-            if session.isCurrent, let window = pane.soleWindow {
+            if session.isCurrent, let window = pane.soleWindow, let viewModel {
                 WindowContextMenu(viewModel: viewModel, state: actions,
                                   window: window, axis: .vertical)
             } else {
                 Button("Show Alone") { model.onSelectPane?(pane) }
-                if !session.isCurrent, !session.isOpenElsewhere {
+                if !session.isCurrent, !session.isOpenElsewhere, model.onOpenInNewWindow != nil {
                     Button("Open in New Window") { model.onOpenInNewWindow?(session) }
                 }
             }
@@ -266,10 +408,10 @@ public struct SessionSidebar: View {
     @ViewBuilder
     private func sessionMenu(_ session: SidebarSessionRow) -> some View {
         if !session.isCurrent {
-            Button(session.isOpenElsewhere ? "Show Its Window" : "Show Split") {
+            Button(session.isOpenElsewhere ? "Show Its Window" : (session.isCached ? "Connect" : "Show Split")) {
                 model.onSelectSession?(session)
             }
-            if !session.isOpenElsewhere {
+            if !session.isOpenElsewhere, model.onOpenInNewWindow != nil {
                 Button("Open in New Window") { model.onOpenInNewWindow?(session) }
             }
             Divider()
@@ -300,7 +442,14 @@ public struct SessionSidebar: View {
         Binding(
             get: { model.selection },
             set: { id in
-                guard let id, id != model.selection, let (session, pane) = model.row(for: id) else { return }
+                guard let id else {
+                    if model.allowsEmptySelection, model.selection != nil {
+                        model.selection = nil
+                        model.onClearSelection?()
+                    }
+                    return
+                }
+                guard id != model.selection, let (session, pane) = model.row(for: id) else { return }
                 model.selection = id
                 if let pane {
                     model.onSelectPane?(pane)
@@ -319,7 +468,8 @@ public struct SessionSidebar: View {
     /// SwiftUI counts `offset` in the pre-removal array; `reorderWindow` wants
     /// the final position.
     private func moveWindows(_ source: IndexSet, _ offset: Int, in session: SidebarSessionRow) {
-        guard let from = source.first, session.panes.indices.contains(from),
+        guard let viewModel,
+              let from = source.first, session.panes.indices.contains(from),
               let id = session.panes[from].soleWindow else { return }
         let destination = offset > from ? offset - 1 : offset
         Task { await viewModel.reorderWindow(id, toIndex: destination) }

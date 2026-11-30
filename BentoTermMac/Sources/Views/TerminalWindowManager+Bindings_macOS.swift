@@ -172,7 +172,8 @@ extension TerminalWindowManager {
         // panes several times a second.
         tab.viewModel.$sessionPanes.map { _ in () }
             .merge(with: tab.viewModel.$paneWorkingDirectories.map { _ in () },
-                   tab.viewModel.$stateVersion.map { _ in () })
+                   tab.viewModel.$stateVersion.map { _ in () },
+                   tab.viewModel.$availableTmuxSessions.map { _ in () })
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] in
                 self?.rebuildSidebar()

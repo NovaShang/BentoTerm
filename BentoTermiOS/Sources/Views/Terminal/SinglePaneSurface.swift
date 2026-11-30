@@ -71,6 +71,8 @@ struct SinglePaneSurface: UIViewControllerRepresentable {
     /// reaches up into it). Not @ObservedObject-observed state: it only
     /// re-lays out the container, which updateUIViewController drives anyway.
     var isFullscreen: Bool
+    /// Forces client-side single-pane rendering (iPhone) without mutating tmux.
+    var forceSinglePane: Bool = false
     /// Handed back to the SwiftUI chrome so the Files button can reach the
     /// focused pane's file context.
     let bridge: PaneContainerBridge
@@ -84,6 +86,7 @@ struct SinglePaneSurface: UIViewControllerRepresentable {
         vc.sizingMode = sizingMode
         vc.sizingOwnerIsMe = sizingOwnerIsMe
         vc.isFullscreen = isFullscreen
+        vc.forceSinglePane = forceSinglePane
 
         if viewModel.isTmuxReady {
             vc.setupTmuxPanes()
@@ -109,6 +112,7 @@ struct SinglePaneSurface: UIViewControllerRepresentable {
         vc.sizingMode = sizingMode
         vc.sizingOwnerIsMe = sizingOwnerIsMe
         vc.isFullscreen = isFullscreen
+        vc.forceSinglePane = forceSinglePane
         if viewModel.isTmuxReady {
             if vc.singlePaneVC != nil {
                 vc.setupTmuxPanes()

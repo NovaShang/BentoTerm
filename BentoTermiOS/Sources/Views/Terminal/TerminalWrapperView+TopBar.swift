@@ -52,72 +52,6 @@ extension TerminalWrapperView {
         }
     }
 
-    /// Parallel/Focus is offered once there is something to arrange: a second
-    /// pane or a second window (`SessionChrome`). A one-pane session is a plain
-    /// terminal, and a switch that changes nothing on screen is only noise.
-    var showsModeSwitch: Bool {
-        viewModel.isTmuxReady && SessionChrome.showsModeSwitch(
-            paneCount: viewModel.sessionPanes.count, windowCount: viewModel.windows.count)
-    }
-
-    /// The mode switch itself (a structure transformation shared by every
-    /// attached device, not a view preference). The one confirmation:
-    /// flattening a mixed external structure into List.
-    private func selectMode(_ newMode: TmuxSessionMode) {
-        Task {
-            let ok = await viewModel.requestMode(newMode)
-            if !ok { showMixedFlattenAlert = true }
-        }
-    }
-
-    /// Layout switch inside the ⋯ menu — the phone's home for it. An inline
-    /// picker renders as a checkmark list; Focus leads, since a phone shows one
-    /// pane anyway.
-    private var modeSection: some View {
-        Section("Layout") {
-            Picker("Layout", selection: Binding(
-                get: { viewModel.sessionMode },
-                set: { selectMode($0) }
-            )) {
-                Label("Focus", systemImage: "rectangle").tag(TmuxSessionMode.list)
-                Label("Parallel", systemImage: "square.split.2x2").tag(TmuxSessionMode.tiled)
-            }
-            .pickerStyle(.inline)
-        }
-    }
-
-    /// iPad segmented control for the layout switch.
-    var modeToggle: some View {
-        Picker("Mode", selection: Binding(
-            get: { viewModel.sessionMode },
-            set: { selectMode($0) }
-        )) {
-            Text("Parallel").tag(TmuxSessionMode.tiled)
-            Text("Focus").tag(TmuxSessionMode.list)
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .alert(SessionPromptCopy.flatten.title, isPresented: $showMixedFlattenAlert) {
-            Button(SessionPromptCopy.flatten.confirm, role: .destructive) {
-                Task { await viewModel.setMode(.list, force: true) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(SessionPromptCopy.flatten.message ?? "")
-        }
-    }
-
-    /// Overflow menu — a native SwiftUI `Menu`. The BUG-010 scroll-reset mis-tap
-    /// came from the live Windows list making a LONG menu recompute-and-reset
-    /// while open: Focus mode now drops the Windows section entirely (the bottom
-    /// WindowTabBar already lists every window) and Parallel keeps it — few
-    /// windows, at the very bottom — so the menu never grows long enough to
-    /// scroll. Kill Session / Close Window still confirm first (alerts below,
-    /// which present after the menu dismisses).
-    ///
-    /// Split into content + label so the fullscreen floating chrome can render
-    /// the same menu behind a glass disc (a Menu's label is the only part that
-    /// can carry the glass).
     private var sessionMenuContent: some View {
         Group {
             // Arrange, then the session-wide policy, then the session itself.
@@ -135,11 +69,6 @@ extension TerminalWrapperView {
                 }
             }
             if viewModel.isTmuxReady {
-                // The phone has no room for the segmented switch in the bar,
-                // so the layout choice lives here instead (see modeSection).
-                // Fullscreen shows it everywhere (the iPad bar's toggle is
-                // floating then, and there is no bar to host the switch).
-                if showsModeSwitch, !isRegularWidth || isFullscreen { modeSection }
                 layoutSection
                 releaseSizeButton
             }
@@ -218,11 +147,11 @@ extension TerminalWrapperView {
                         paneCount: viewModel.paneViewModels.count)
     }
 
-    /// tmux's named layouts — parity with the Mac pane menu. They were always
-    /// available on the server; only macOS had ever offered them.
+    /// tmux's named layouts — regular width (iPad) only. Compact widths
+    /// render a single pane and never mutate shared split geometry.
     @ViewBuilder
     private var layoutSection: some View {
-        if PaneMenuLayout.iosOverflowShowsLayouts(overflowMenuContext) {
+        if isRegularWidth, PaneMenuLayout.iosOverflowShowsLayouts(overflowMenuContext) {
             Section("Layout") {
                 ForEach(TmuxNamedLayout.all) { layout in
                     Button {
@@ -307,6 +236,14 @@ extension TerminalWrapperView {
         // leaving the session — matches the drill-down mental model.
         if let z = viewModel.zoomedPaneID {
             viewModel.toggleZoom(z)
+        } else {
+            leaveSession()
+        }
+    }
+
+    func leaveSession() {
+        if let onBack {
+            onBack()
         } else {
             dismiss()
         }

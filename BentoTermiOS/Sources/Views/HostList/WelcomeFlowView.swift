@@ -16,7 +16,9 @@ import BentoUISharedKit
 /// (LAN, VPN, Tailscale, a jump host) is ordinary SSH plumbing the user
 /// already owns.
 struct WelcomeFlowView: View {
-    /// Open the manual SSH host editor sheet (owned by HostListView).
+    static let voiceHint = "Hold anywhere on a pane to talk. Double-tap to type."
+
+    /// Open the manual SSH host editor sheet.
     let onAddSSH: () -> Void
 
     var body: some View { home }
@@ -54,7 +56,7 @@ struct WelcomeFlowView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4)
 
-                    Text(HomeView.voiceHint)
+                    Text(WelcomeFlowView.voiceHint)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.bentoInkMute)
                         .padding(.horizontal, 4)

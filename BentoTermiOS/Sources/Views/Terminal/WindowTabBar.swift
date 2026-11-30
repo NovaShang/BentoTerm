@@ -39,40 +39,80 @@ struct WindowTabBar: View {
     /// slot the drop would take.
     @State private var dropTarget: TmuxWindowID?
 
+    private var activeWindowPanes: [BentoTmuxKit.Pane] {
+        guard let activeWindowID = viewModel.activeWindowID else { return [] }
+        return viewModel.sessionPanes.filter { $0.windowID == activeWindowID }
+    }
+
+    private func paneChipTitle(_ pane: BentoTmuxKit.Pane) -> String {
+        SidebarText.paneName(
+            title: pane.title,
+            command: pane.currentCommand,
+            path: viewModel.paneWorkingDirectories[pane.id],
+            windowName: nil,
+            home: "",
+            remoteHost: viewModel.host.hostname
+        )
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(viewModel.windows) { window in
-                        // Body name only — the chips are small, the "N:" index
-                        // prefix adds noise here (the sidebar keeps it).
-                        WindowTab(name: viewModel.windowBodyName(window.id),
-                                  status: viewModel.windowStatus(window.id).chrome,
-                                  paneCount: viewModel.panes(in: window.id).count,
-                                  isActive: window.id == viewModel.activeWindowID)
-                            .id(window.id)
-                            .scaleEffect(dropTarget == window.id ? 1.08 : 1)
-                            .animation(.easeOut(duration: 0.15), value: dropTarget)
-                            .onTapGesture { viewModel.selectWindow(window.id) }
-                            .draggable(window.id.description) {
-                                // Drag preview: the same chip, drawn inactive so
-                                // it reads as a thing in transit rather than as
-                                // a second "current window".
-                                WindowTab(name: viewModel.windowBodyName(window.id),
-                                          status: viewModel.windowStatus(window.id).chrome,
-                                          paneCount: viewModel.panes(in: window.id).count,
-                                          isActive: false)
+                    if viewModel.windows.count <= 1 && viewModel.sessionPanes.count > 1 {
+                        ForEach(viewModel.sessionPanes, id: \.id) { pane in
+                            WindowTab(name: paneChipTitle(pane),
+                                      status: viewModel.paneDisplayStatus(pane.id),
+                                      paneCount: 1,
+                                      isActive: pane.id == viewModel.activePaneID)
+                                .id("pane:\(pane.id)")
+                                .onTapGesture { viewModel.selectPane(pane.id) }
+                        }
+                    } else {
+                        ForEach(viewModel.windows) { window in
+                            // Body name only — the chips are small, the "N:" index
+                            // prefix adds noise here (the sidebar keeps it).
+                            WindowTab(name: viewModel.windowBodyName(window.id),
+                                      status: viewModel.windowStatus(window.id).chrome,
+                                      paneCount: viewModel.panes(in: window.id).count,
+                                      isActive: window.id == viewModel.activeWindowID)
+                                .id("win:\(window.id)")
+                                .scaleEffect(dropTarget == window.id ? 1.08 : 1)
+                                .animation(.easeOut(duration: 0.15), value: dropTarget)
+                                .onTapGesture { viewModel.selectWindow(window.id) }
+                                .draggable(window.id.description) {
+                                    // Drag preview: the same chip, drawn inactive so
+                                    // it reads as a thing in transit rather than as
+                                    // a second "current window".
+                                    WindowTab(name: viewModel.windowBodyName(window.id),
+                                              status: viewModel.windowStatus(window.id).chrome,
+                                              paneCount: viewModel.panes(in: window.id).count,
+                                              isActive: false)
+                                }
+                                .dropDestination(for: String.self) { items, _ in
+                                    drop(items, onto: window.id)
+                                } isTargeted: { targeted in
+                                    if targeted { dropTarget = window.id }
+                                    else if dropTarget == window.id { dropTarget = nil }
+                                }
+                                .contextMenu {
+                                    WindowContextMenu(viewModel: viewModel, state: actions,
+                                                      window: window.id, axis: .horizontal)
+                                }
+                        }
+                        if activeWindowPanes.count > 1 {
+                            Divider()
+                                .frame(height: 18)
+                                .overlay(Color.bentoBorder)
+                            ForEach(activeWindowPanes, id: \.id) { pane in
+                                WindowTab(name: paneChipTitle(pane),
+                                          status: viewModel.paneDisplayStatus(pane.id),
+                                          paneCount: 1,
+                                          isActive: pane.id == viewModel.activePaneID)
+                                    .id("pane:\(pane.id)")
+                                    .onTapGesture { viewModel.selectPane(pane.id) }
                             }
-                            .dropDestination(for: String.self) { items, _ in
-                                drop(items, onto: window.id)
-                            } isTargeted: { targeted in
-                                if targeted { dropTarget = window.id }
-                                else if dropTarget == window.id { dropTarget = nil }
-                            }
-                            .contextMenu {
-                                WindowContextMenu(viewModel: viewModel, state: actions,
-                                                  window: window.id, axis: .horizontal)
-                            }
+                        }
                     }
                     newWindowButton
                 }
@@ -84,7 +124,13 @@ struct WindowTabBar: View {
                 // attached device, not just a tap here).
                 guard let newID else { return }
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    proxy.scrollTo(newID, anchor: .center)
+                    proxy.scrollTo("win:\(newID)", anchor: .center)
+                }
+            }
+            .onChange(of: viewModel.activePaneID) { _, newID in
+                guard let newID else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo("pane:\(newID)", anchor: .center)
                 }
             }
         }

@@ -392,3 +392,42 @@ public struct PathAndCommandSheet: View {
     }
 }
 #endif
+
+/// "Move to Session" submenu for a window row/tab context menu — ONE
+/// implementation shared by the sidebar (macOS/iPad) and the phone's bottom
+/// tabs.
+@MainActor
+public struct WindowMoveToSessionMenu: View {
+    @ObservedObject var viewModel: TerminalViewModel
+    let onPick: (String) -> Void
+    let onNewSession: () -> Void
+
+    public init(viewModel: TerminalViewModel,
+                onPick: @escaping (String) -> Void,
+                onNewSession: @escaping () -> Void) {
+        self.viewModel = viewModel
+        self.onPick = onPick
+        self.onNewSession = onNewSession
+    }
+
+    public var body: some View {
+        Menu {
+            let others = viewModel.availableTmuxSessions
+                .filter { $0 != viewModel.activeTmuxSessionName }
+            ForEach(others, id: \.self) { name in
+                Button(name) { onPick(name) }
+            }
+            if !others.isEmpty { Divider() }
+            Button {
+                onNewSession()
+            } label: {
+                Label("New Session…", systemImage: "plus")
+            }
+        } label: {
+            Label("Move to Session", systemImage: "rectangle.portrait.and.arrow.right")
+        }
+        .onAppear {
+            Task { await viewModel.refreshTmuxSessions() }
+        }
+    }
+}

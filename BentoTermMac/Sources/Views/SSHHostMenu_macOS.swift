@@ -31,7 +31,8 @@ enum SSHHostMenu {
 
     /// The `SSH ▸` row. `remoteTmux` gets a `RemoteSessionPick` as
     /// `representedObject`; `shell` gets the host alias.
-    static func item(target: AnyObject, remoteTmux: Selector, shell: Selector) -> NSMenuItem {
+    static func item(target: AnyObject, remoteTmux: Selector, shell: Selector,
+                     addHost: Selector? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "network", accessibilityDescription: title)
         item.toolTip = tip
@@ -53,6 +54,13 @@ enum SSHHostMenu {
             fillers.append(filler)
             row.submenu = sessions
             menu.addItem(row)
+        }
+        if let addHost {
+            menu.addItem(.separator())
+            let addItem = NSMenuItem(title: "Add SSH Host…", action: addHost, keyEquivalent: "")
+            addItem.target = target
+            addItem.image = NSImage(systemSymbolName: "plus.circle", accessibilityDescription: "Add SSH Host")
+            menu.addItem(addItem.keepingImageVisible())
         }
         item.submenu = menu
         return item

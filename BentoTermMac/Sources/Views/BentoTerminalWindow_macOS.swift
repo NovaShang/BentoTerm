@@ -473,6 +473,20 @@ public enum BentoTerminalWindow {
         refreshMenuItems()
     }
 
+    /// Rebuilds every open window's sidebar and toolbar/menu state (for instance
+    /// after adding, editing, or deleting a host in `~/.ssh/config`).
+    static func refreshAllSidebars() {
+        for m in managers { m.rebuildSidebar() }
+        refreshMenuItems()
+    }
+
+    static func presentAddSSHHost() {
+        if let m = frontmostManager() {
+            m.bringToFront()
+            m.presentSSHHostSheet(mode: .add)
+        }
+    }
+
     private static func open(choice: TmuxStartChoice, server: TmuxServer, title: String,
                              inNewWindow: Bool = false) {
         let id = SessionTab.id(for: choice, on: server)
