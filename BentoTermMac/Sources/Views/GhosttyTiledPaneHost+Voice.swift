@@ -76,12 +76,25 @@ extension GhosttyTiledPaneHost {
             widthCap,
         ])
         voicePreview = bar
+        bar.alphaValue = 0
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.15
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            bar.animator().alphaValue = 1
+        }
     }
 
     func dismissVoicePreview() {
-        voicePreview?.removeFromSuperview()
+        guard let bar = voicePreview else { return }
         voicePreview = nil
         focusActiveSurface()
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.11
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            bar.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated { bar.removeFromSuperview() }
+        })
     }
 }
 #endif
