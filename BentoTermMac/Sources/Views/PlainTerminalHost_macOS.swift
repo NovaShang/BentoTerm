@@ -141,10 +141,17 @@ final class PlainTerminalHost: NSView {
     /// Floating Liquid Glass Composer bar docked at the bottom of the terminal.
     private func presentVoicePreview() {
         guard voicePreview == nil else { return }
-        let bar = NSHostingView(rootView: MacVoicePreviewView(controller: voiceController))
+        var heightConstraint: NSLayoutConstraint?
+        let view = MacVoicePreviewView(controller: voiceController) { h in
+            DispatchQueue.main.async {
+                heightConstraint?.constant = h
+            }
+        }
+        let bar = NSHostingView(rootView: view)
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.sizingOptions = [.intrinsicContentSize]
         addSubview(bar)
+        let hc = bar.heightAnchor.constraint(equalToConstant: 50)
+        heightConstraint = hc
         let widthCap = bar.widthAnchor.constraint(equalToConstant: 620)
         widthCap.priority = .defaultHigh
         NSLayoutConstraint.activate([
@@ -153,6 +160,7 @@ final class PlainTerminalHost: NSView {
             bar.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
             bar.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
             widthCap,
+            hc,
         ])
         voicePreview = bar
         bar.alphaValue = 0

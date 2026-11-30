@@ -79,6 +79,9 @@ open class VoiceController: ObservableObject {
     /// Snapshot of `previewText` before the current voice recording began, so
     /// spoken words append to existing Composer text instead of overwriting it.
     private var draftBeforeVoice = ""
+    /// Invalidates in-flight `refineRecordedPCM` callbacks when a new recording,
+    /// send, or cancel supersedes them.
+    private var refineGeneration = 0
 
     /// Fired with the final utterance + direction (unless cancelled/empty).
     public var onResult: ((VoiceInputResult) -> Void)?
@@ -146,7 +149,10 @@ open class VoiceController: ObservableObject {
         dismissTask?.cancel()
         isDismissing = false
         self.originScreen = originScreen
-        draftBeforeVoice = showPreview ? previewText : ""
+        refineGeneration += 1
+        let wasOpen = showPreview
+        draftBeforeVoice = wasOpen ? previewText : ""
+        if !wasOpen { previewText = "" }
         isRecording = true
         showOverlay = true
         showPreview = true
@@ -220,6 +226,7 @@ open class VoiceController: ObservableObject {
             return
         }
         // up → send (including any pre-existing draft) and close the Composer.
+        refineGeneration += 1
         let base = draftBeforeVoice
         draftBeforeVoice = ""
         showPreview = false
@@ -326,10 +333,11 @@ open class VoiceController: ObservableObject {
     /// higher-accuracy batch transcription. On the Apple engine (no PCM) the user
     /// just edits the streamed text.
     open func beginPreview(streamed: String) {
+        let gen = refineGeneration
         let base = draftBeforeVoice
         previewText = Self.combinedDraft(base: base, spoken: streamed)
         previewLoading = session.refineRecordedPCM(screenText: readScreenText?()) { [weak self] better in
-            guard let self else { return }
+            guard let self, self.refineGeneration == gen else { return }
             if let better, !better.isEmpty {
                 self.previewText = Self.combinedDraft(base: base, spoken: better)
             }
@@ -344,12 +352,14 @@ open class VoiceController: ObservableObject {
         guard !isRecording else { return }
         if isDictating {
             isDictating = false
+            refineGeneration += 1
+            let gen = refineGeneration
             let base = draftBeforeVoice
             let streamed = session.currentTranscript
             session.cancel()
             previewText = Self.combinedDraft(base: base, spoken: streamed)
             previewLoading = session.refineRecordedPCM(screenText: readScreenText?()) { [weak self] better in
-                guard let self else { return }
+                guard let self, self.refineGeneration == gen else { return }
                 if let better, !better.isEmpty {
                     self.previewText = Self.combinedDraft(base: base, spoken: better)
                 }
@@ -357,6 +367,7 @@ open class VoiceController: ObservableObject {
             }
         } else {
             isDictating = true
+            refineGeneration += 1
             draftBeforeVoice = previewText
             showPreview = true
             previewLoading = false
@@ -386,6 +397,7 @@ open class VoiceController: ObservableObject {
             isDictating = false
             session.cancel()
         }
+        refineGeneration += 1
         let text = previewText.trimmingCharacters(in: .whitespacesAndNewlines)
         showPreview = false
         previewLoading = false
@@ -405,6 +417,7 @@ open class VoiceController: ObservableObject {
             isDictating = false
             session.cancel()
         }
+        refineGeneration += 1
         showPreview = false
         previewLoading = false
         previewText = ""

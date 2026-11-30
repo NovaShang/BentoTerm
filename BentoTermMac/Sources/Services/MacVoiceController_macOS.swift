@@ -31,6 +31,7 @@ public final class MacVoiceController: VoiceController {
 /// after `palo-ally`'s `ComposerView`. ⏎ sends, ⎋ cancels.
 struct MacVoicePreviewView: View {
     @ObservedObject var controller: MacVoiceController
+    var onHeightChange: ((CGFloat) -> Void)? = nil
     @FocusState private var focused: Bool
 
     private let emerald = Color(red: 0.30, green: 0.90, blue: 0.62)
@@ -116,6 +117,10 @@ struct MacVoicePreviewView: View {
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 4)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            if h.isFinite, h > 0 { onHeightChange?(h) }
+        }
         .onAppear {
             focused = true
             Task { @MainActor in
