@@ -513,7 +513,7 @@ final class IOSSidebarAdapter: ObservableObject {
             sections.append(SidebarSection(
                 id: "\(Self.hostSectionPrefix)\(host.id.uuidString)",
                 title: host.displayName,
-                subtitle: "\(host.username)@\(host.hostname)",
+                subtitle: nil,
                 sessions: rows,
                 canAddSession: true,
                 canEditHost: true,

@@ -487,6 +487,20 @@ public enum BentoTerminalWindow {
         }
     }
 
+    static func presentEditSSHHost(alias: String) {
+        if let m = frontmostManager() {
+            m.bringToFront()
+            m.editSSHHost(alias: alias)
+        }
+    }
+
+    static func confirmDeleteSSHHost(alias: String) {
+        if let m = frontmostManager() {
+            m.bringToFront()
+            m.deleteSSHHost(alias: alias)
+        }
+    }
+
     private static func open(choice: TmuxStartChoice, server: TmuxServer, title: String,
                              inNewWindow: Bool = false) {
         let id = SessionTab.id(for: choice, on: server)

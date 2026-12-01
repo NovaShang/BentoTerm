@@ -38,6 +38,9 @@ final class SessionTab {
     /// `localhost:5173` can be tunnelled without a second login. Released in
     /// `teardown` — a forward never outlives the session that carries it.
     private var controlSocket: (alias: String, path: String?)?
+    /// SFTP subsystem channel riding `controlSocket` for remote directory tree
+    /// and file preview. Closed in `teardown` before releasing the socket.
+    private var remoteFileSource: OpenSSHSFTPFileSource?
 
     /// A plain tab has no tmux behind it: closing it destroys it, and it is
     /// never persisted, restored or reconnected.
@@ -122,12 +125,22 @@ final class SessionTab {
             environment: env)
         self.viewModel = vm
         self.controlSocket = adopted
+        let fileSource = adopted.map { socket in
+            let alias = socket.alias
+            return OpenSSHSFTPFileSource(
+                alias: alias,
+                controlPath: socket.path,
+                controlPathCandidates: { SSHControlSockets.candidates(for: alias) }
+            )
+        }
+        self.remoteFileSource = fileSource
         let tiled = GhosttyTiledPaneHost(viewModel: vm, theme: ThemeStore.shared.makeTerminalTheme())
         // Computed from the local `adopted` rather than from `self.linkHost`:
         // `self` is not fully initialised yet.
         tiled.linkHost = adopted
             .map { LinkHost(remoteID: $0.alias, label: $0.alias) }
             ?? .local(label: "This Mac")
+        tiled.remoteFileSource = fileSource
         self.paneHost = tiled
         self.plainHost = nil
     }
@@ -176,6 +189,10 @@ final class SessionTab {
         plainHost?.teardown()
         viewModel.disconnect()
         MacAwaitingNotifier.shared.clear(sessionKey: sessionKey)
+        if let fileSource = remoteFileSource {
+            remoteFileSource = nil
+            Task { await fileSource.close() }
+        }
         if let controlSocket {
             // The session is what the tunnels ride on: when it goes, they go.
             PortForwarders.current?.closeAll(on: linkHost)

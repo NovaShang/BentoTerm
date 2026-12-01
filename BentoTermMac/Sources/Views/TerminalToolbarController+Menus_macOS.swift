@@ -53,7 +53,9 @@ extension TerminalToolbarController {
         menu.addItem(SSHHostMenu.item(target: self,
                                       remoteTmux: #selector(remoteSessionAction(_:)),
                                       shell: #selector(sshShellAction(_:)),
-                                      addHost: #selector(addSSHHostAction)).keepingImageVisible())
+                                      addHost: #selector(addSSHHostAction),
+                                      editHost: #selector(editSSHHostAction(_:)),
+                                      deleteHost: #selector(deleteSSHHostAction(_:))).keepingImageVisible())
         return menu
     }
 
@@ -92,6 +94,16 @@ extension TerminalToolbarController {
     }
     @objc private func addSSHHostAction() {
         BentoTerminalWindow.presentAddSSHHost()
+    }
+    @objc private func editSSHHostAction(_ sender: NSMenuItem) {
+        if let host = sender.representedObject as? String {
+            BentoTerminalWindow.presentEditSSHHost(alias: host)
+        }
+    }
+    @objc private func deleteSSHHostAction(_ sender: NSMenuItem) {
+        if let host = sender.representedObject as? String {
+            BentoTerminalWindow.confirmDeleteSSHHost(alias: host)
+        }
     }
     /// A session on an ssh host, or a new one there. A new one is numbered
     /// against what the host was last seen running, so it can't silently

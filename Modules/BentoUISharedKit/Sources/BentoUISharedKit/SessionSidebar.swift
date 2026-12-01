@@ -221,23 +221,6 @@ public struct SessionSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let onAddHost = model.onAddHost {
-                HStack {
-                    Button {
-                        onAddHost()
-                    } label: {
-                        Label("Add SSH Host…", systemImage: "plus.circle")
-                            .font(.callout)
-                    }
-                    .buttonStyle(.borderless)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.bar)
-            }
-        }
         .animation(.snappy, value: model.sections)
 
         if let viewModel {
@@ -248,70 +231,30 @@ public struct SessionSidebar: View {
     }
 
     private func showsHeader(for section: SidebarSection) -> Bool {
-        model.sections.count > 1 || section.canAddSession || section.canEditHost || model.onAddHost != nil
+        model.sections.count > 1
     }
 
     @ViewBuilder
     private func sectionHeader(_ section: SidebarSection) -> some View {
-        HStack(spacing: 6) {
-            Text(section.title)
-                .lineLimit(1)
-            if let subtitle = section.subtitle, !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if section.canAddSession || section.canEditHost || section.canDeleteHost {
-                Menu {
-                    if section.canAddSession {
-                        Button("New tmux Session") { model.onNewSessionInSection?(section) }
-                        if model.onNewPlainShellInSection != nil {
-                            Button("Shell (no tmux)") { model.onNewPlainShellInSection?(section) }
-                        }
+        Text(section.title)
+            .lineLimit(1)
+            .contextMenu {
+                if section.canAddSession {
+                    Button("New tmux Session") { model.onNewSessionInSection?(section) }
+                    if model.onNewPlainShellInSection != nil {
+                        Button("Shell (no tmux)") { model.onNewPlainShellInSection?(section) }
                     }
-                    if section.canEditHost || section.canDeleteHost {
-                        if section.canAddSession { Divider() }
-                        if section.canEditHost {
-                            Button("Edit Host…") { model.onEditHost?(section) }
-                        }
-                        if section.canDeleteHost {
-                            Button("Delete Host…", role: .destructive) { model.onDeleteHost?(section) }
-                        }
+                }
+                if section.canEditHost || section.canDeleteHost {
+                    if section.canAddSession { Divider() }
+                    if section.canEditHost {
+                        Button("Edit Host…") { model.onEditHost?(section) }
                     }
-                } label: {
-                    Image(systemName: section.canAddSession ? "plus" : "ellipsis")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("\(section.title) actions")
-#if os(macOS)
-                .menuStyle(.borderlessButton)
-#endif
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-        }
-        .contextMenu {
-            if section.canAddSession {
-                Button("New tmux Session") { model.onNewSessionInSection?(section) }
-                if model.onNewPlainShellInSection != nil {
-                    Button("Shell (no tmux)") { model.onNewPlainShellInSection?(section) }
+                    if section.canDeleteHost {
+                        Button("Delete Host…", role: .destructive) { model.onDeleteHost?(section) }
+                    }
                 }
             }
-            if section.canEditHost || section.canDeleteHost {
-                if section.canAddSession { Divider() }
-                if section.canEditHost {
-                    Button("Edit Host…") { model.onEditHost?(section) }
-                }
-                if section.canDeleteHost {
-                    Button("Delete Host…", role: .destructive) { model.onDeleteHost?(section) }
-                }
-            }
-        }
     }
 
     @ViewBuilder

@@ -30,9 +30,10 @@ enum SSHHostMenu {
     private static var fillers: [RemoteSessionsMenuFiller] = []
 
     /// The `SSH ▸` row. `remoteTmux` gets a `RemoteSessionPick` as
-    /// `representedObject`; `shell` gets the host alias.
+    /// `representedObject`; `shell`, `editHost`, and `deleteHost` get the host alias.
     static func item(target: AnyObject, remoteTmux: Selector, shell: Selector,
-                     addHost: Selector? = nil) -> NSMenuItem {
+                     addHost: Selector? = nil, editHost: Selector? = nil,
+                     deleteHost: Selector? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "network", accessibilityDescription: title)
         item.toolTip = tip
@@ -48,7 +49,8 @@ enum SSHHostMenu {
         for host in hosts {
             let row = NSMenuItem(title: host, action: nil, keyEquivalent: "")
             let filler = RemoteSessionsMenuFiller(host: host, target: target,
-                                                  pick: remoteTmux, shell: shell)
+                                                  pick: remoteTmux, shell: shell,
+                                                  editHost: editHost, deleteHost: deleteHost)
             let sessions = NSMenu()
             sessions.delegate = filler
             fillers.append(filler)
@@ -81,13 +83,18 @@ final class RemoteSessionsMenuFiller: NSObject, NSMenuDelegate {
     private weak var target: AnyObject?
     private let pick: Selector
     private let shell: Selector
+    private let editHost: Selector?
+    private let deleteHost: Selector?
     private var loading = false
 
-    init(host: String, target: AnyObject, pick: Selector, shell: Selector) {
+    init(host: String, target: AnyObject, pick: Selector, shell: Selector,
+         editHost: Selector?, deleteHost: Selector?) {
         self.host = host
         self.target = target
         self.pick = pick
         self.shell = shell
+        self.editHost = editHost
+        self.deleteHost = deleteHost
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -138,6 +145,7 @@ final class RemoteSessionsMenuFiller: NSObject, NSMenuDelegate {
         new.image = NSImage(systemSymbolName: "plus.rectangle.on.rectangle", accessibilityDescription: nil)
         menu.addItem(new)
         menu.addItem(plainShellItem(title: "Shell (no tmux)"))
+        appendHostActions(to: menu)
     }
 
     /// The host answered, and it has no tmux: nothing here can be attached
@@ -156,6 +164,26 @@ final class RemoteSessionsMenuFiller: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(plainShellItem(title: MissingTmuxCopy.connectPlain))
+        appendHostActions(to: menu)
+    }
+
+    private func appendHostActions(to menu: NSMenu) {
+        guard editHost != nil || deleteHost != nil else { return }
+        menu.addItem(.separator())
+        if let editHost {
+            let item = NSMenuItem(title: "Edit Host…", action: editHost, keyEquivalent: "")
+            item.target = target
+            item.representedObject = host
+            item.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: "Edit Host")
+            menu.addItem(item.keepingImageVisible())
+        }
+        if let deleteHost {
+            let item = NSMenuItem(title: "Delete Host…", action: deleteHost, keyEquivalent: "")
+            item.target = target
+            item.representedObject = host
+            item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: "Delete Host")
+            menu.addItem(item.keepingImageVisible())
+        }
     }
 
     @objc private func copyCommand(_ sender: NSMenuItem) {

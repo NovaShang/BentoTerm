@@ -68,6 +68,9 @@ public final class GhosttyTiledPaneHost: NSView, NSMenuDelegate {
     /// Which machine these panes' `localhost` means. Set by the owning tab;
     /// local until told otherwise, which is what a local tmux server is.
     var linkHost: LinkHost = .local(label: "This Mac")
+    /// Remote file source (SFTP over the tab's SSH ControlMaster socket), when
+    /// the session runs on an SSH host rather than this Mac.
+    var remoteFileSource: (any FilePreviewSource)? = nil
 
     /// Ports already offered, so a restart does not re-offer the same server.
     var devServerOffers = DevServerOffers()

@@ -117,6 +117,7 @@
 		E12CFE5D3ECE943195DDA85C /* FilePreviewPanel_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2E1051A5DBA07DF8687860 /* FilePreviewPanel_macOS.swift */; };
 		E14B65565712EC185AFFF5F6 /* TerminalInputOverlays.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD9377DE46577909B18B2D9 /* TerminalInputOverlays.swift */; };
 		E30BCEE7DB373D6CA4C43F1B /* WebSheetPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78C811BD479E36CD28EE04A5 /* WebSheetPresenter.swift */; };
+		E5B19BAFACEB60D1C4F5D830 /* OpenSSHSFTPFileSource_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9964BBB23745C3F34711300 /* OpenSSHSFTPFileSource_macOS.swift */; };
 		E5F9B2B53A0A91AC7CB52CA5 /* NSWindow+SessionPrompts_macOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C498BA90859AA7DB9B520A5 /* NSWindow+SessionPrompts_macOS.swift */; };
 		E8233DFCEDB62F09D7247726 /* BentoGhosttyKit in Frameworks */ = {isa = PBXBuildFile; productRef = FEB433042508CBFC8CC88F73 /* BentoGhosttyKit */; };
 		EC5D6AA6EC24F33CB8D42CA3 /* TerminalContainerVC+Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE0EA94E5F7537A35D4EC80 /* TerminalContainerVC+Theme.swift */; };
@@ -257,6 +258,7 @@
 		E4E4566DBC1CA2E6668378EF /* MacVoiceController_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacVoiceController_macOS.swift; sourceTree = "<group>"; };
 		E50BD4A397CDDEC4A178A944 /* MacTerminalNotifier_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTerminalNotifier_macOS.swift; sourceTree = "<group>"; };
 		E804089DD209F7C46B4099B9 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
+		E9964BBB23745C3F34711300 /* OpenSSHSFTPFileSource_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenSSHSFTPFileSource_macOS.swift; sourceTree = "<group>"; };
 		EAE33787493FF1E11362F122 /* GhosttyTiledPaneHost+PaneMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GhosttyTiledPaneHost+PaneMenu.swift"; sourceTree = "<group>"; };
 		EDCBBB54C75264E8F859A87B /* PlainTerminalHost_macOS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainTerminalHost_macOS.swift; sourceTree = "<group>"; };
 		EE05F3CC4C4E45CF44EB8BFA /* FloatingQuickKeysToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingQuickKeysToolbar.swift; sourceTree = "<group>"; };
@@ -607,6 +609,7 @@
 				62053B9B6ACE43B9D19B1849 /* MacPortForwarder.swift */,
 				E50BD4A397CDDEC4A178A944 /* MacTerminalNotifier_macOS.swift */,
 				E4E4566DBC1CA2E6668378EF /* MacVoiceController_macOS.swift */,
+				E9964BBB23745C3F34711300 /* OpenSSHSFTPFileSource_macOS.swift */,
 				037698AF7E6B1096A0C55B73 /* OpenTargets.swift */,
 				51918C4AC8CF9ACABD49D465 /* RemoteTmuxSessions.swift */,
 				F48438B4652DD480581513DC /* SSHConfigHosts_macOS.swift */,
@@ -960,6 +963,7 @@
 				80286A765E00BB52E3632F4A /* MacTerminalNotifier_macOS.swift in Sources */,
 				62C8DF9ED83DD7EF87ABC311 /* MacVoiceController_macOS.swift in Sources */,
 				E5F9B2B53A0A91AC7CB52CA5 /* NSWindow+SessionPrompts_macOS.swift in Sources */,
+				E5B19BAFACEB60D1C4F5D830 /* OpenSSHSFTPFileSource_macOS.swift in Sources */,
 				C3036EB47E2D809250D2C350 /* OpenTargets.swift in Sources */,
 				857879E5CE19BB26EC28E027 /* PaneCellView_macOS.swift in Sources */,
 				C46837F2B5E177BA07C5E0D3 /* PaneTitleBar_macOS.swift in Sources */,

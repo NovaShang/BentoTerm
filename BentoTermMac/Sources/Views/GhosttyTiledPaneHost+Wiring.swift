@@ -110,32 +110,43 @@ extension GhosttyTiledPaneHost {
             }
         }
 
-        // Path preview (⌘hover / ⌘click): files come straight off this Mac's
-        // disk, which is only right for a local session (see remoteBlock). cwd = the pane's live tmux
-        // path (never stale), falling back to the surface's OSC 7 report.
+        // Path preview (⌘hover / ⌘click) & file tree: use the remote SFTP source
+        // for SSH sessions, or `LocalFileSource` for local sessions.
         surface.pathWrapCols = { [weak paneVM] in paneVM?.pane.width }
-        surface.pathPreviewContext = PathPreviewContext(
-            source: LocalFileSource(),
-            cwd: { [weak paneVM, weak surface] in
-                if paneVM == nil {
-                    pathPreviewLog.log("cwd: paneVM gone, OSC7=⟨\(surface?.reportedPwd ?? "<nil>", privacy: .public)⟩")
-                }
-                if let path = await paneVM?.currentWorkingDirectory() { return path }
-                return surface?.reportedPwd
-            },
-            hostLabel: "This Mac",
-            isLocal: true,
-            // Files come off the LOCAL disk; when this tab's tmux runs on an
-            // ssh host, or this pane is an ssh/mosh session, the real files are
-            // on another machine — refuse honestly rather than resolve a remote
-            // cwd against this Mac's disk (a path that happens to exist here
-            // too would preview the wrong file).
-            remoteBlock: { [weak self, weak paneVM] in
-                let host = self?.linkHost
-                return PathPreviewContext.localSourceBlock(
-                    sessionHost: host?.isLocal == false ? host?.label : nil,
-                    foregroundCommand: paneVM?.pane.currentCommand)
-            })
+        if let remoteFileSource {
+            let label = linkHost.label
+            surface.pathPreviewContext = PathPreviewContext(
+                source: remoteFileSource,
+                cwd: { [weak paneVM, weak surface] in
+                    if let path = await paneVM?.currentWorkingDirectory() { return path }
+                    return surface?.reportedPwd
+                },
+                hostLabel: label,
+                isLocal: false,
+                remoteBlock: { [weak paneVM] in
+                    PathPreviewContext.localSourceBlock(
+                        sessionHost: nil,
+                        foregroundCommand: paneVM?.pane.currentCommand)
+                })
+        } else {
+            surface.pathPreviewContext = PathPreviewContext(
+                source: LocalFileSource(),
+                cwd: { [weak paneVM, weak surface] in
+                    if paneVM == nil {
+                        pathPreviewLog.log("cwd: paneVM gone, OSC7=⟨\(surface?.reportedPwd ?? "<nil>", privacy: .public)⟩")
+                    }
+                    if let path = await paneVM?.currentWorkingDirectory() { return path }
+                    return surface?.reportedPwd
+                },
+                hostLabel: "This Mac",
+                isLocal: true,
+                remoteBlock: { [weak self, weak paneVM] in
+                    let host = self?.linkHost
+                    return PathPreviewContext.localSourceBlock(
+                        sessionHost: host?.isLocal == false ? host?.label : nil,
+                        foregroundCommand: paneVM?.pane.currentCommand)
+                })
+        }
     }
 
     /// Container (title bar / chrome) action wiring. Extracted from `makeCell`.

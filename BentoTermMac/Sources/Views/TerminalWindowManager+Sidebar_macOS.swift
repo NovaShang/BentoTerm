@@ -35,6 +35,10 @@ private enum MacRemoteSessionCache {
         loadAll()[host] ?? []
     }
 
+    static func cachedHosts() -> [String] {
+        loadAll().compactMap { $0.value.isEmpty ? nil : $0.key }
+    }
+
     static func record(host: String, sessions: [String]) {
         var all = loadAll()
         let cleaned = Array(Set(sessions.filter { !$0.isEmpty })).sorted()
@@ -106,24 +110,31 @@ extension TerminalWindowManager {
             canDeleteHost: false
         ))
 
-        // SSH hosts: merge ~/.ssh/config entries + any open remote servers not in config.
+        // SSH hosts: only show hosts that currently have open sessions or cached
+        // last-seen sessions from previous Bento connections (never list
+        // unconnected ~/.ssh/config entries here — those live in + -> SSH).
         let configEntries = MacSSHConfigCache.entries()
         var entryByAlias: [String: SSHConfigEntry] = [:]
-        var allAliases: [String] = []
+        var candidateAliases: [String] = []
         for entry in configEntries {
             if entryByAlias[entry.alias] == nil {
                 entryByAlias[entry.alias] = entry
-                allAliases.append(entry.alias)
             }
         }
         for id in BentoTerminalWindow.openSessionIDs where !id.isLocal {
-            if let alias = id.server.sshHost, !allAliases.contains(alias) {
-                allAliases.append(alias)
+            if let alias = id.server.sshHost, !candidateAliases.contains(alias) {
+                candidateAliases.append(alias)
             }
         }
-        allAliases.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+        for alias in MacRemoteSessionCache.cachedHosts() where !candidateAliases.contains(alias) {
+            // Drop cached aliases deleted from ~/.ssh/config unless open.
+            if entryByAlias[alias] != nil {
+                candidateAliases.append(alias)
+            }
+        }
+        candidateAliases.sort { $0.localizedStandardCompare($1) == .orderedAscending }
 
-        for alias in allAliases {
+        for alias in candidateAliases {
             let server = TmuxServer.ssh(host: alias)
             let entry = entryByAlias[alias]
 
@@ -138,33 +149,16 @@ extension TerminalWindowManager {
             }
             if !liveNames.isEmpty {
                 MacRemoteSessionCache.record(host: alias, sessions: liveNames)
-            } else if let polled = try? RemoteTmuxSessions.cached(alias)?.get(), !polled.isEmpty {
-                MacRemoteSessionCache.record(host: alias, sessions: polled.map(\.name))
             }
 
             let liveIDs = liveNames.map { TmuxSessionID(server: server, name: $0) }
-            let cachedOnlyNames: [String]
-            if liveIDs.isEmpty {
-                if let polled = try? RemoteTmuxSessions.cached(alias)?.get(), !polled.isEmpty {
-                    cachedOnlyNames = polled.map(\.name)
-                } else {
-                    cachedOnlyNames = MacRemoteSessionCache.sessions(for: alias)
-                }
-            } else {
-                cachedOnlyNames = []
-            }
-
-            let subtitle: String?
-            if let entry, !entry.hostName.isEmpty {
-                subtitle = entry.user.isEmpty ? entry.hostName : "\(entry.user)@\(entry.hostName)"
-            } else {
-                subtitle = nil
-            }
+            let cachedOnlyNames = liveIDs.isEmpty ? MacRemoteSessionCache.sessions(for: alias) : []
+            guard !liveIDs.isEmpty || !cachedOnlyNames.isEmpty else { continue }
 
             sections.append(section(
                 id: "\(Self.sshSectionPrefix)\(alias)",
                 title: alias,
-                subtitle: subtitle,
+                subtitle: nil,
                 ids: liveIDs,
                 cachedNames: cachedOnlyNames,
                 server: server,
@@ -229,12 +223,12 @@ extension TerminalWindowManager {
         return SidebarSection(
             id: id,
             title: title,
-            subtitle: subtitle,
+            subtitle: nil,
             sessions: rows,
             canAddSession: canAddSession,
             canEditHost: canEditHost,
             canDeleteHost: canDeleteHost,
-            emptyMessage: canAddSession ? "New tmux Session" : nil
+            emptyMessage: nil
         )
     }
 
@@ -317,7 +311,6 @@ extension TerminalWindowManager {
         model.onReleaseSize = { [weak self] in self?.releaseSize() }
         model.onNewSessionInSection = { [weak self] section in self?.sidebarNewSession(in: section) }
         model.onNewPlainShellInSection = { [weak self] section in self?.sidebarNewPlainShell(in: section) }
-        model.onAddHost = { [weak self] in self?.presentSSHHostSheet(mode: .add) }
         model.onEditHost = { [weak self] section in self?.sidebarEditHost(section) }
         model.onDeleteHost = { [weak self] section in self?.sidebarDeleteHost(section) }
     }
@@ -349,12 +342,21 @@ extension TerminalWindowManager {
 
     private func sidebarEditHost(_ section: SidebarSection) {
         guard let alias = sshAlias(for: section) else { return }
+        editSSHHost(alias: alias)
+    }
+
+    private func sidebarDeleteHost(_ section: SidebarSection) {
+        guard let alias = sshAlias(for: section) else { return }
+        deleteSSHHost(alias: alias)
+    }
+
+    func editSSHHost(alias: String) {
         let entry = SSHConfigFile().entry(alias: alias)?.entry ?? SSHConfigEntry(alias: alias)
         presentSSHHostSheet(mode: .edit(entry))
     }
 
-    private func sidebarDeleteHost(_ section: SidebarSection) {
-        guard let alias = sshAlias(for: section), let window else { return }
+    func deleteSSHHost(alias: String) {
+        guard let window else { return }
         let alert = NSAlert()
         alert.messageText = "Delete SSH host '\(alias)'?"
         alert.informativeText = "Removes the Host block for '\(alias)' from ~/.ssh/config."
@@ -498,8 +500,8 @@ extension TerminalWindowManager {
         alert.addButton(withTitle: "Cancel")
         kill.keyEquivalent = ""
         kill.hasDestructiveAction = true
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn, let self else { return }
+        alert.beginSheetModal(for: window) { response in
+            guard response == .alertFirstButtonReturn else { return }
             // Over its own connection where there is one: killed from outside,
             // that connection would see the session vanish under it.
             if let m = BentoTerminalWindow.manager(for: row.key), let open = m.sessionTab(row.key) {
