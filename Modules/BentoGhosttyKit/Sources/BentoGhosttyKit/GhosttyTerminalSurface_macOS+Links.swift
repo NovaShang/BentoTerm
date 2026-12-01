@@ -182,21 +182,40 @@ extension GhosttyTerminalSurface {
     /// case: it grabs the mouse for a UI whose most clickable-looking things are
     /// the file paths it prints, which are Bento's, not its.
     func notePathClickForwarded(at p: NSPoint) {
-        guard pathPreviewContext != nil else { return }
         if let last = lastPathHintAt, Date().timeIntervalSince(last) < 300 { return }
-        guard pathHit(at: p) != nil else { return }
-        lastPathHintAt = Date()
-        PaneHintChip.show("⌘-click to preview this path", in: self)
+        if pathPreviewContext != nil, pathHit(at: p) != nil {
+            lastPathHintAt = Date()
+            PaneHintChip.show("⌘-click to preview this path", in: self)
+            return
+        }
+        if let url = linkURL(at: p),
+           LinkRouter.canOpen(url) || (pathPreviewContext != nil && SurfaceLinkResolver.fileTarget(from: url) != nil) {
+            lastPathHintAt = Date()
+            PaneHintChip.show("⌘-click to open this link", in: self)
+        }
     }
 
     /// ⌘hover: highlight the path token under the cursor. Recomputed only when
     /// the hovered cell changes (mouse-moved storms are cheap).
     func updatePathHover(_ event: NSEvent) {
-        guard pathPreviewContext != nil, let cell = cellSizePoints() else { return }
+        guard let cell = cellSizePoints() else { return }
         let p = convert(event.locationInWindow, from: nil)
         let cellPos = (col: Int(p.x / cell.width), row: Int(p.y / cell.height))
         if let last = lastHoverCell, last == cellPos { return }
         lastHoverCell = cellPos
+        if let url = linkURL(at: p),
+           LinkRouter.canOpen(url) || (pathPreviewContext != nil && SurfaceLinkResolver.fileTarget(from: url) != nil) {
+            hoveredPathHit = nil
+            if let pathHighlight, !pathHighlight.isHidden {
+                pathHighlight.isHidden = true
+            }
+            NSCursor.pointingHand.set()
+            return
+        }
+        guard pathPreviewContext != nil else {
+            clearPathHover()
+            return
+        }
         let hit = pathHit(at: p)
         hoveredPathHit = hit
         if let hit {

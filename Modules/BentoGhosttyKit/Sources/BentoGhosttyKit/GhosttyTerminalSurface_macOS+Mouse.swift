@@ -254,13 +254,26 @@ extension GhosttyTerminalSurface {
         // file path previews. The two detectors are disjoint — the path
         // scanner excludes URLs — so the order is just cost.
         if event.modifierFlags.contains(.command) {
+            // Refresh ghostty's hover cell for this exact click so OSC 8 links
+            // still resolve if the window was inactive or ⌘ wasn't accompanied
+            // by pointer motion.
+            updateMousePosition(event)
             let p = convert(event.locationInWindow, from: nil)
             if let url = linkURL(at: p) {
-                // ⌘⇧-click is the way out to the system browser; plain ⌘-click
-                // goes wherever the preference says (the side dock by default).
-                pendingLinkClick = (url, event.modifierFlags.contains(.shift))
-                bentoConsumedPress = true
-                return
+                if let file = SurfaceLinkResolver.fileTarget(from: url) {
+                    if let context = pathPreviewContext {
+                        clearPathHover()
+                        onOpenPreview?(file.path, file.line, context)
+                        bentoConsumedPress = true
+                        return
+                    }
+                } else if LinkRouter.canOpen(url) {
+                    // ⌘⇧-click is the way out to the system browser; plain ⌘-click
+                    // goes wherever the preference says (the side dock by default).
+                    pendingLinkClick = (url, event.modifierFlags.contains(.shift))
+                    bentoConsumedPress = true
+                    return
+                }
             }
             let scan = pathTapHits(at: p)
             if !scan.hits.isEmpty {

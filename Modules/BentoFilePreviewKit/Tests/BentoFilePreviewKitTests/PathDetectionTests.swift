@@ -379,3 +379,151 @@ import BentoFoundationKit
         #expect(r.cell == 14)
     }
 }
+
+// MARK: - Dirty Agent TUI wraps (boxes, narrow columns, early structural breaks, multi-line URLs)
+
+@Suite struct DirtyTUIWrapTests {
+    private func tap(_ text: String, cols: Int, lineIdx: Int, at sub: String)
+        -> [PathHitTester.TapCandidate] {
+        let t = PathHitTester(screenText: text, cols: cols)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let line = lines[lineIdx]
+        guard let r = line.range(of: sub) else { return [] }
+        let cell = PathDetector.cellSpan(inLine: line, of: r).start
+        var absRow = 0
+        for l in lines[0..<lineIdx] { absRow += TerminalGeometry.visualRows(l, cols: cols) }
+        return t.tapCandidates(absRow: absRow + cell / cols, col: cell % cols)
+    }
+
+    private func hover(_ text: String, cols: Int, lineIdx: Int, at sub: String) -> PathHitTester.Hit? {
+        let t = PathHitTester(screenText: text, cols: cols)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let line = lines[lineIdx]
+        guard let r = line.range(of: sub) else { return nil }
+        let cell = PathDetector.cellSpan(inLine: line, of: r).start
+        var absRow = 0
+        for l in lines[0..<lineIdx] { absRow += TerminalGeometry.visualRows(l, cols: cols) }
+        return t.hit(absRow: absRow + cell / cols, col: cell % cols)
+    }
+
+    private func link(_ text: String, cols: Int, lineIdx: Int, at sub: String) -> (line: String, cell: Int)? {
+        let t = PathHitTester(screenText: text, cols: cols)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let line = lines[lineIdx]
+        guard let r = line.range(of: sub) else { return nil }
+        let cell = PathDetector.cellSpan(inLine: line, of: r).start
+        var absRow = 0
+        for l in lines[0..<lineIdx] { absRow += TerminalGeometry.visualRows(l, cols: cols) }
+        return t.logicalLine(absRow: absRow + cell / cols, col: cell % cols)
+    }
+
+    @Test func boxedTUIPanelJoinsPathAndHoverInWidePane() throws {
+        let expected = "~/.gemini/antigravity-cli/brain/b952472d-f561-4bae-a850-a6ae237440c2/scratch/bento-ui-spec.html"
+        let text = "╭──────────────────────────────────────────────────────────────────╮\n"
+                 + "│  ~/.gemini/antigravity-cli/brain/b952472d-f561-4bae-a850-        │\n"
+                 + "│  a6ae237440c2/scratch/bento-ui-spec.html                         │\n"
+                 + "╰──────────────────────────────────────────────────────────────────╯"
+        for (idx, sub) in [(1, "antigravity"), (2, "bento-ui-spec")] {
+            let cands = tap(text, cols: 140, lineIdx: idx, at: sub)
+            #expect(cands.first?.path == expected)
+            let h = try #require(hover(text, cols: 140, lineIdx: idx, at: sub))
+            #expect(h.candidate.path == expected)
+            #expect(Set(h.spans.map(\.row)) == [1, 2])
+        }
+    }
+
+    @Test func boxedTUIPanelJoinsHTTPAndFileURLs() throws {
+        let httpText = "│  https://shangs-macbook-air.tail4abc9b.ts.net/bento-term/        │\n"
+                     + "│  install-dev.sh                                                  │"
+        let r1 = try #require(link(httpText, cols: 140, lineIdx: 1, at: "install-dev"))
+        #expect(r1.line == "https://shangs-macbook-air.tail4abc9b.ts.net/bento-term/install-dev.sh")
+
+        let fileText = "│  file:///Users/nova/.gemini/antigravity-cli/brain/b952472d-      │\n"
+                     + "│  f561-4bae-a850-a6ae237440c2/scratch/bento-ui-spec.html          │"
+        let r2 = try #require(link(fileText, cols: 140, lineIdx: 0, at: "antigravity"))
+        #expect(r2.line == "file:///Users/nova/.gemini/antigravity-cli/brain/b952472d-f561-4bae-a850-a6ae237440c2/scratch/bento-ui-spec.html")
+    }
+
+    @Test func narrowTUIColumnInfersBlockMarginWithoutBorders() throws {
+        let text = "  Here is a summary of the module architecture and files changed during this\n"
+                 + "  refactor, formatted to a fixed column width inside a much wider terminal.\n"
+                 + "  Please inspect Modules/BentoFilePreviewKit/Sources/BentoFilePreviewKit/Ter\n"
+                 + "  minalWrapStitcher.swift carefully before running the test suite again.\n"
+                 + "  Everything in the workspace compiles and passes cleanly now after rebuild."
+        let cands = tap(text, cols: 130, lineIdx: 3, at: "minalWrap")
+        #expect(cands.first?.path
+                == "Modules/BentoFilePreviewKit/Sources/BentoFilePreviewKit/TerminalWrapStitcher.swift")
+    }
+
+    @Test func structuralEarlyBreakAtDelimiterInWidePane() throws {
+        let p1 = "~/.gemini/antigravity-cli/brain/b952472d-f561-4bae-a850-\n"
+               + "a6ae237440c2/scratch/bento-ui-spec.html"
+        #expect(tap(p1, cols: 140, lineIdx: 0, at: "antigravity").first?.path
+                == "~/.gemini/antigravity-cli/brain/b952472d-f561-4bae-a850-a6ae237440c2/scratch/bento-ui-spec.html")
+
+        let p2 = "/Users/nova/code/bento-term/Modules/\n"
+               + "BentoFilePreviewKit/Sources/PathDetection.swift"
+        #expect(tap(p2, cols: 140, lineIdx: 1, at: "PathDetection").first?.path
+                == "/Users/nova/code/bento-term/Modules/BentoFilePreviewKit/Sources/PathDetection.swift")
+    }
+
+    @Test func quoteBarScrollbarAndLineNumberGutter() throws {
+        let quoteText = "▎ /Users/nova/code/bento-term/Modules/                              █\n"
+                      + "▎ BentoFilePreviewKit/Sources/BentoFilePreviewKit/PathDetection.swi █\n"
+                      + "▎ ft                                                                █"
+        #expect(tap(quoteText, cols: 120, lineIdx: 2, at: "ft").first?.path
+                == "/Users/nova/code/bento-term/Modules/BentoFilePreviewKit/Sources/BentoFilePreviewKit/PathDetection.swift")
+
+        let gutterText = "  12 │   https://example.com/v1/projects/\n"
+                       + "  13 │   bento-term/releases/latest"
+        let r = try #require(link(gutterText, cols: 120, lineIdx: 0, at: "projects"))
+        #expect(r.line == "https://example.com/v1/projects/bento-term/releases/latest")
+    }
+
+    @Test func urlBreaksAfterHostDotQueryPortAndSixLines() throws {
+        let hostDot = "Open https://shangs-macbook-air.\ntail4abc9b.ts.net/bento-term/install-dev.sh"
+        #expect(try #require(link(hostDot, cols: 120, lineIdx: 0, at: "shangs")).line
+                == "https://shangs-macbook-air.tail4abc9b.ts.net/bento-term/install-dev.sh")
+
+        let query = "GET https://example.com/api?\ntoken=abc&next=1"
+        #expect(try #require(link(query, cols: 120, lineIdx: 1, at: "token")).line
+                == "https://example.com/api?token=abc&next=1")
+
+        let port = "Server http://localhost:\n8766/version.txt"
+        #expect(try #require(link(port, cols: 120, lineIdx: 1, at: "8766")).line
+                == "http://localhost:8766/version.txt")
+
+        let oauth = "  https://accounts.example.com/o/oauth2/v2/\n"
+                  + "  auth?client_id=1234567890abcdef&redirect_\n"
+                  + "  uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcb&\n"
+                  + "  response_type=code&scope=openid%20profile&\n"
+                  + "  state=xyz987654321&code_challenge=abcdefg\n"
+                  + "  hijklmnop&code_challenge_method=S256"
+        let joined = try #require(link(oauth, cols: 45, lineIdx: 5, at: "S256"))
+        #expect(joined.line == "https://accounts.example.com/o/oauth2/v2/auth?client_id=1234567890abcdef&redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcb&response_type=code&scope=openid%20profile&state=xyz987654321&code_challenge=abcdefghijklmnop&code_challenge_method=S256")
+    }
+
+    @Test func negativeGuardsAndExplicitContinuations() throws {
+        let twoURLs = "https://a.example/some/very/long/path/here/\n"
+                    + "https://b.example/other/file.html"
+        #expect(try #require(link(twoURLs, cols: 45, lineIdx: 0, at: "a.example")).line
+                == "https://a.example/some/very/long/path/here/")
+        #expect(try #require(link(twoURLs, cols: 45, lineIdx: 1, at: "b.example")).line
+                == "https://b.example/other/file.html")
+
+        let proseHyphen = "This is a well-\nknown caveat."
+        #expect(tap(proseHyphen, cols: 80, lineIdx: 1, at: "known").map(\.path) == ["known"])
+
+        let toolWrapped = "⏺ Read(very_long_directory_prefix\n_baz/file.swift)"
+        #expect(tap(toolWrapped, cols: 36, lineIdx: 0, at: "very_long").first?.path == "very_long_directory_prefix_baz/file.swift")
+        #expect(tap(toolWrapped, cols: 36, lineIdx: 1, at: "file.swift").first?.path == "very_long_directory_prefix_baz/file.swift")
+
+        let backslashPath = "/Users/nova/code/\\\nbento-term/Package.swift"
+        #expect(tap(backslashPath, cols: 80, lineIdx: 1, at: "Package.swift").first?.path
+                == "/Users/nova/code/bento-term/Package.swift")
+
+        let unicodeCont = "https://example.com/alpha↩\nbeta/gamma"
+        #expect(try #require(link(unicodeCont, cols: 80, lineIdx: 0, at: "alpha")).line
+                == "https://example.com/alphabeta/gamma")
+    }
+}

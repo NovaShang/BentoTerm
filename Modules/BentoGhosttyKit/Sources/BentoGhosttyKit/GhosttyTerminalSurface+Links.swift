@@ -86,6 +86,14 @@ extension GhosttyTerminalSurface {
         return url
     }
 
+    /// A `file://` OSC 8 or scraped URL under `point`, parsed for read-only
+    /// file preview. Keeps `LinkRouter.canOpen` refusing `file://` while
+    /// letting tapping `[notes.md](file:///...)` open the preview sheet.
+    public func fileLinkTapHit(at point: CGPoint, wrapCols: Int? = nil) -> SurfaceLinkResolver.FileLinkTarget? {
+        guard let url = detectLink(at: point, wrapCols: wrapCols) else { return nil }
+        return SurfaceLinkResolver.fileTarget(from: url)
+    }
+
     private func detectLink(at point: CGPoint, wrapCols: Int? = nil) -> String? {
         guard !isTornDown, let size = currentSize, let cell = cellSize else { return nil }
         // A touch has no hover, so report the pointer at the tapped cell to

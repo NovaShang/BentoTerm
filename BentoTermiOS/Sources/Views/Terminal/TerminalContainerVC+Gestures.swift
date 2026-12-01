@@ -119,6 +119,16 @@ extension TerminalContainerVC {
     private func routeTap(at p: CGPoint, mayForward: Bool) {
         let cols = paneVM?.pane.width
         let link = surface.linkTapHit(at: p, wrapCols: cols)
+        if link == nil, canPreviewPaths, let file = surface.fileLinkTapHit(at: p, wrapCols: cols) {
+            showFastPathChip(
+                SurfacePathHitEngine.TapHit(
+                    path: file.path, line: file.line, column: nil,
+                    fastPath: true, rects: []
+                ),
+                at: p
+            )
+            return
+        }
         let scan: SurfacePathHitEngine.TapScan =
             canPreviewPaths ? surface.pathTapHits(at: p, wrapCols: cols) : .empty
         switch TerminalTapRouter.route(linkURL: link,

@@ -30,6 +30,14 @@ public final class SurfacePathHitEngine {
         /// Self-contained explicit token — UI may show it without a stat.
         public let fastPath: Bool
         public let rects: [CGRect]
+
+        public init(path: String, line: Int?, column: Int?, fastPath: Bool, rects: [CGRect]) {
+            self.path = path
+            self.line = line
+            self.column = column
+            self.fastPath = fastPath
+            self.rects = rects
+        }
     }
 
     /// Everything a tap yields: ordered candidates plus root hints for the

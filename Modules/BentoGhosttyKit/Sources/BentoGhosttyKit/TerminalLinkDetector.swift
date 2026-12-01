@@ -44,12 +44,17 @@ public enum TerminalLinkDetector {
             // the URL; closing brackets usually pair with an opener before the
             // scheme, which the char class already excluded.
             while let last = url.last, ".,;:!".contains(last) { url.removeLast() }
+            while let last = url.last,
+                  (last == ")" && url.filter({ $0 == "(" }).count < url.filter({ $0 == ")" }).count)
+                    || (last == "]" && url.filter({ $0 == "[" }).count < url.filter({ $0 == "]" }).count) {
+                url.removeLast()
+            }
             return url
         }
         return nil
     }
 
-    private static let schemePattern = "(https?://|ftp://|mailto:)[^\\s\"'<>]+"
+    private static let schemePattern = "(https?://|ftp://|mailto:|file://)[^\\s\"'<>]+"
 
     /// TLDs common enough in terminal output that `host.tld/path` with no
     /// scheme is far more likely a link than a file. Deliberately short: this

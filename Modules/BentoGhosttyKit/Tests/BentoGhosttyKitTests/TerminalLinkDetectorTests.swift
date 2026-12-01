@@ -84,4 +84,17 @@ final class TerminalLinkDetectorTests: XCTestCase {
     func testSchemelessIgnoresSchemedTokens() {
         XCTAssertNil(TerminalLinkDetector.schemelessURL("https://example.com/a"))
     }
+
+    func testFileURLHitAndTrailingBracketStripping() {
+        let literal = "open file:///Users/nova/a.html now"
+        XCTAssertEqual(
+            TerminalLinkDetector.urlHit(inLine: literal, atCell: 10),
+            "file:///Users/nova/a.html"
+        )
+        let markdown = "spec (file:///Users/nova/a.html)."
+        XCTAssertEqual(
+            TerminalLinkDetector.urlHit(inLine: markdown, atCell: 12),
+            "file:///Users/nova/a.html"
+        )
+    }
 }

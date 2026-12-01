@@ -96,6 +96,9 @@ public struct FilePreviewContentBody: View {
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if Self.isHTMLFile(data.fileName) {
+                    HTMLFilePreviewContainer(data: data, text: text)
+                        .id("\(data.resolvedPath)#\(data.line ?? -1)")
                 } else {
                     WebPreviewText(fileName: data.fileName, text: text, line: data.line,
                                    imageBase: data.context.map {
@@ -130,6 +133,56 @@ public struct FilePreviewContentBody: View {
             Text(note).font(.system(size: style.noteFontSize)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private static func isHTMLFile(_ fileName: String) -> Bool {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        return ext == "html" || ext == "htm"
+    }
+}
+
+/// Renders `.html` / `.htm` files with an offline sandboxed Preview vs. Code toggle.
+private struct HTMLFilePreviewContainer: View {
+    let data: FilePreviewData
+    let text: String
+    @State private var showRendered: Bool
+
+    init(data: FilePreviewData, text: String) {
+        self.data = data
+        self.text = text
+        _showRendered = State(initialValue: data.line == nil)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Picker("View Mode", selection: $showRendered) {
+                    Text("Preview").tag(true)
+                    Text("Code").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                #if os(macOS)
+                .controlSize(.small)
+                .frame(maxWidth: 160)
+                #else
+                .frame(maxWidth: 200)
+                #endif
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            Divider()
+            if showRendered {
+                RenderedHTMLPreview(html: text)
+            } else {
+                WebPreviewText(fileName: data.fileName, text: text, line: data.line,
+                               imageBase: data.context.map {
+                                   .init(directory: (data.resolvedPath as NSString).deletingLastPathComponent,
+                                         source: $0.source)
+                               })
+            }
+        }
     }
 }
 

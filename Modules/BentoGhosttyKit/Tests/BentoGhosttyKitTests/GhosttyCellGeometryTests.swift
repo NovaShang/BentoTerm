@@ -61,4 +61,34 @@ struct GhosttyCellGeometryTests {
         #expect(url == "https://b.example")
         #expect(SurfaceLinkResolver.url(engine: nil) { nil } == nil)
     }
+
+    @Test func fileTargetParsesLocalFileURLs() {
+        #expect(
+            SurfaceLinkResolver.fileTarget(from: "file:///Users/nova/.gemini/scratch/bento-ui-spec.html")
+                == .init(path: "/Users/nova/.gemini/scratch/bento-ui-spec.html", line: nil)
+        )
+        #expect(
+            SurfaceLinkResolver.fileTarget(from: "file://localhost/Users/nova/my%20file.md#L10-L20")
+                == .init(path: "/Users/nova/my file.md", line: 10)
+        )
+        #expect(
+            SurfaceLinkResolver.fileTarget(from: "file:///a/b.swift#l42")
+                == .init(path: "/a/b.swift", line: 42)
+        )
+        #expect(
+            SurfaceLinkResolver.fileTarget(from: "file:///a/b.swift#15")
+                == .init(path: "/a/b.swift", line: 15)
+        )
+        #expect(
+            SurfaceLinkResolver.fileTarget(from: "file:///a/b#L0")
+                == .init(path: "/a/b", line: nil)
+        )
+    }
+
+    @Test func fileTargetRejectsNonLocalOrNonFileURLs() {
+        #expect(SurfaceLinkResolver.fileTarget(from: "https://example.com/a") == nil)
+        #expect(SurfaceLinkResolver.fileTarget(from: "file://evil.example/share/x") == nil)
+        #expect(SurfaceLinkResolver.fileTarget(from: "file://") == nil)
+        #expect(SurfaceLinkResolver.fileTarget(from: "/Users/nova/a.swift") == nil)
+    }
 }

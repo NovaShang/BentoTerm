@@ -278,12 +278,14 @@ public enum PathDetector {
     }
 
     /// Leading chrome a TUI puts before content: whitespace, box drawing,
-    /// bullet/marker glyphs (Claude Code's ⏺/⎿, quote bars). Stripped when
-    /// deciding where a continuation line's content starts.
+    /// block elements (`U+2580..U+259F`), bullet/marker glyphs (Claude Code's ⏺/⎿,
+    /// quote bars). Stripped when deciding where a continuation line's content starts.
     static func isDecoration(_ ch: Character) -> Bool {
         if ch.isWhitespace { return true }
         if let s = ch.unicodeScalars.first, ch.unicodeScalars.count == 1,
-           (0x2500...0x257F).contains(s.value) { return true }
+           (0x2500...0x257F).contains(s.value) || (0x2580...0x259F).contains(s.value) {
+            return true
+        }
         return "⎿⏺●○◐◑•·▪❯›»>|".contains(ch)
     }
 
@@ -304,24 +306,6 @@ public enum PathDetector {
                          options: .regularExpression) != nil
     }
 
-    /// First index of real content (after leading decoration).
-    static func effectiveStart(of line: String) -> String.Index {
-        var i = line.startIndex
-        while i < line.endIndex, isDecoration(line[i]) { i = line.index(after: i) }
-        return i
-    }
-
-    /// Index after the last non-whitespace character.
-    static func effectiveEnd(of line: String) -> String.Index {
-        var i = line.endIndex
-        while i > line.startIndex {
-            let prev = line.index(before: i)
-            guard line[prev].isWhitespace else { break }
-            i = prev
-        }
-        return i
-    }
-
     /// Maximal run of path-legal characters covering `cell`, or nil.
     static func lexicalRun(in line: String, atCell cell: Int) -> Range<String.Index>? {
         guard cell >= 0, let idx = index(inLine: line, atCell: cell),
@@ -335,41 +319,6 @@ public enum PathDetector {
         var hi = line.index(after: idx)
         while hi < line.endIndex, isPathLegal(line[hi]) { hi = line.index(after: hi) }
         return lo..<hi
-    }
-
-    /// The continuation fragment a wrapped path would leave at the start of
-    /// `line`: the path-legal run at the effective start, or nil.
-    static func headToken(of line: String) -> Range<String.Index>? {
-        let start = effectiveStart(of: line)
-        guard start < line.endIndex, isPathLegal(line[start]) else { return nil }
-        var hi = line.index(after: start)
-        while hi < line.endIndex, isPathLegal(line[hi]) { hi = line.index(after: hi) }
-        return start..<hi
-    }
-
-    /// The fragment a wrapped path would leave at the END of `line` (abutting
-    /// the effective end). Prefers a regex match ending there — it excludes
-    /// leading prose glued to the token ("Read(bento/…") — falling back to the
-    /// raw path-legal run.
-    static func tailToken(of line: String) -> Range<String.Index>? {
-        let ee = effectiveEnd(of: line)
-        guard ee > line.startIndex else { return nil }
-        // Quoted patterns (priority 0/1) need their closing quote on the same
-        // line, so any match abutting the end is a plain token match.
-        if let best = matches(in: line)
-            .filter({ $0.range.upperBound == ee && $0.quotedInner == nil })
-            .min(by: { ($0.priority, $0.range.lowerBound) < ($1.priority, $1.range.lowerBound) }) {
-            return best.range
-        }
-        let last = line.index(before: ee)
-        guard isPathLegal(line[last]) else { return nil }
-        var lo = last
-        while lo > line.startIndex {
-            let prev = line.index(before: lo)
-            guard isPathLegal(line[prev]) else { break }
-            lo = prev
-        }
-        return lo..<ee
     }
 
     // MARK: - Space-separated filename joins
@@ -520,21 +469,33 @@ public struct PathHitTester {
     public let totalVisualRows: Int
     private let lines: [String]
     private let starts: [Int]
+    private let frames: [TerminalLineFrame]
 
     public init(screenText: String, cols: Int) {
-        self.cols = max(1, cols)
+        let safeCols = max(1, cols)
+        self.cols = safeCols
         var lines: [String] = []
         var starts: [Int] = []
+        var frames: [TerminalLineFrame] = []
         var row = 0
         for piece in screenText.split(separator: "\n", omittingEmptySubsequences: false) {
             let s = String(piece)
             lines.append(s)
             starts.append(row)
-            row += TerminalGeometry.visualRows(s, cols: cols)
+            frames.append(TerminalLineFrame.analyze(s, cols: safeCols))
+            row += TerminalGeometry.visualRows(s, cols: safeCols)
         }
         self.lines = lines
         self.starts = starts
+        self.frames = frames
         self.totalVisualRows = row
+    }
+
+    private func clampedToContent(_ range: Range<String.Index>, lineIdx li: Int) -> Range<String.Index>? {
+        let frame = frames[li]
+        let lo = max(range.lowerBound, frame.contentStart)
+        let hi = min(range.upperBound, frame.contentEnd)
+        return lo < hi ? lo..<hi : nil
     }
 
     /// Hit-test the display cell at (`absRow`, `col`), both 0-based.
@@ -542,7 +503,40 @@ public struct PathHitTester {
         guard absRow >= 0, col >= 0, col < cols, let li = lineIndex(forRow: absRow) else { return nil }
         let line = lines[li]
         let cell = (absRow - starts[li]) * cols + col
-        if let cand = PathDetector.candidate(in: line, atCell: cell) {
+        let sameLine = PathDetector.candidate(in: line, atCell: cell)
+
+        if let rawAnchor = sameLine?.range ?? PathDetector.lexicalRun(in: line, atCell: cell),
+           let anchorRange = clampedToContent(rawAnchor, lineIdx: li) {
+            let stitched = TerminalWrapStitcher.stitch(
+                anchorLine: li,
+                anchorRange: anchorRange,
+                lines: lines,
+                frames: frames,
+                cols: cols,
+                mode: .path
+            )
+            if stitched.pieces.count > 1, let first = stitched.pieces.first {
+                let rawJoined = stitched.pieces.map { String(lines[$0.li][$0.range]) }.joined()
+                if !rawJoined.contains("://"), let ct = PathDetector.cleanToken(rawJoined) {
+                    var path = ct.path
+                    if let suffix = PathDetector.reclassifyTruncated(
+                        path: path, in: lines[first.li], atStart: first.range.lowerBound
+                    ) {
+                        path = suffix
+                    }
+                    if path.count > 1, path.contains("/") || path.contains(".") {
+                        let cand = PathDetector.Candidate(
+                            path: path, line: ct.line, column: ct.column,
+                            explicit: false, range: anchorRange
+                        )
+                        return Hit(candidate: cand,
+                                   spans: chainSpans(stitched.pieces[...], keptCount: ct.keptCount))
+                    }
+                }
+            }
+        }
+
+        if let cand = sameLine {
             return Hit(candidate: cand, spans: rowSpans(lineIdx: li, range: cand.range))
         }
         // The non-extension words of a spaced filename ("装饰材料数据标准和要求
@@ -591,20 +585,12 @@ public struct PathHitTester {
         public let spans: [Hit.Span]
     }
 
-    /// A line "reaches" the wrap boundary when its content runs to (almost)
-    /// the full wrap width — the signature a TUI's own word-wrap leaves. Only
-    /// such lines can continue onto the next one.
-    private func reachesWrapBoundary(_ line: String) -> Bool {
-        let end = PathDetector.effectiveEnd(of: line)
-        let cells = PathDetector.cellSpan(inLine: line, of: line.startIndex..<end).end
-        return cells >= cols - min(8, max(1, cols / 4))
-    }
-
     /// All path candidates for the tapped cell, best-first: TUIs hard-wrap
-    /// long paths across logical lines (real newline + indent), so the tapped
-    /// fragment is stitched to abutting fragments on neighboring lines and
-    /// the joins offered longest-first. Cost is bounded: callers verify each
-    /// candidate in order and stop at the first that exists.
+    /// long paths across logical lines (real newline + indent + optional chrome),
+    /// so the tapped fragment is stitched to abutting fragments on neighboring
+    /// lines via `TerminalWrapStitcher` and offered longest-first. Cost is
+    /// bounded: callers verify each candidate in order and stop at the first
+    /// that exists.
     public func tapCandidates(absRow: Int, col: Int) -> [TapCandidate] {
         guard absRow >= 0, col >= 0, col < cols, let li = lineIndex(forRow: absRow) else { return [] }
         let line = lines[li]
@@ -614,80 +600,86 @@ public struct PathHitTester {
         }
         let sameLine = PathDetector.candidate(in: line, atCell: cell)
 
-        let anchorRange: Range<String.Index>
+        let rawAnchor: Range<String.Index>
         if let c = sameLine {
-            anchorRange = c.range
+            rawAnchor = c.range
         } else if let r = PathDetector.lexicalRun(in: line, atCell: cell) {
-            anchorRange = r
+            rawAnchor = r
         } else {
             return []
         }
+        let anchorRange = clampedToContent(rawAnchor, lineIdx: li) ?? rawAnchor
 
-        // Reconstruct the wrap chain containing the anchor (≤ 4 lines).
-        var pieces: [(li: Int, range: Range<String.Index>)] = [(li, anchorRange)]
-        var anchorIdx = 0
-        while pieces.count < 4 {
-            let head = pieces[0]
-            let headLine = lines[head.li]
-            guard head.li > 0,
-                  head.range.lowerBound == PathDetector.effectiveStart(of: headLine),
-                  head.range.lowerBound < headLine.endIndex else { break }
-            let prev = lines[head.li - 1]
-            guard reachesWrapBoundary(prev),
-                  let tail = PathDetector.tailToken(of: prev) else { break }
-            // A rooted fragment ("/…", "~…") only continues a previous line
-            // when that line's tail itself looks path-ish — otherwise a plain
-            // prose word would glue onto a genuine absolute path below it.
-            let rooted = "/~".contains(headLine[head.range.lowerBound])
-            let tailStr = prev[tail]
-            guard !rooted || tailStr.contains("/") || tailStr.contains(".") else { break }
-            pieces.insert((head.li - 1, tail), at: 0)
-            anchorIdx += 1
-        }
-        while pieces.count < 4 {
-            let last = pieces[pieces.count - 1]
-            let lastLine = lines[last.li]
-            guard last.range.upperBound == PathDetector.effectiveEnd(of: lastLine),
-                  reachesWrapBoundary(lastLine),
-                  last.li + 1 < lines.count,
-                  let next = PathDetector.headToken(of: lines[last.li + 1]) else { break }
-            // A bullet opening the next line ends the chain: "-" / "1." is the
-            // next list item, not the tail of the path above it.
-            let nextLine = lines[last.li + 1]
-            guard !PathDetector.isLeadingListMarker(nextLine[next],
-                                                    before: nextLine[..<next.lowerBound])
-            else { break }
-            pieces.append((last.li + 1, next))
-        }
+        let stitched = TerminalWrapStitcher.stitch(
+            anchorLine: li,
+            anchorRange: anchorRange,
+            lines: lines,
+            frames: frames,
+            cols: cols,
+            mode: .path
+        )
+        let pieces = stitched.pieces
+        let anchorIdx = stitched.anchorIdx
 
         // Candidate order: longest join → partial joins → the anchor alone.
         var out: [TapCandidate] = []
         var seen = Set<String>()
+        func unmatchedOpenerTrim(in sliceLine: String, range: Range<String.Index>) -> String.Index? {
+            let pairs: [Character: Character] = [
+                "(": ")", "[": "]", "{": "}",
+                "（": "）", "【": "】", "「": "」", "《": "》",
+            ]
+            var stack: [(opener: Character, idx: String.Index)] = []
+            var idx = range.lowerBound
+            while idx < range.upperBound {
+                let ch = sliceLine[idx]
+                if pairs[ch] != nil {
+                    stack.append((ch, idx))
+                } else if let top = stack.last, pairs[top.opener] == ch {
+                    stack.removeLast()
+                }
+                idx = sliceLine.index(after: idx)
+            }
+            guard let unmatched = stack.last else { return nil }
+            let after = sliceLine.index(after: unmatched.idx)
+            return after < range.upperBound ? after : nil
+        }
         func appendJoined(_ slice: ArraySlice<(li: Int, range: Range<String.Index>)>) {
             guard slice.count > 1, let first = slice.first else { return }
-            let pieces = slice.map { String(lines[$0.li][$0.range]) }
-            // A TUI hard-wraps a long path mid-token (join directly), but
-            // word-wraps a spaced filename AT its space and EATS the space at
-            // the boundary — so also offer the space-restored join. The stat
-            // oracle keeps whichever guess is wrong invisible.
-            for sep in ["", " "] {
-                let joined = pieces.joined(separator: sep)
-                guard let ct = PathDetector.cleanToken(joined) else { continue }
-                var path = ct.path
-                // Same reclassification as the single-line case: a leading slash
-                // right after a TUI ellipsis is a truncated prefix, not a root.
-                if let suffix = PathDetector.reclassifyTruncated(path: path,
-                                                                 in: lines[first.li],
-                                                                 atStart: first.range.lowerBound) {
-                    path = suffix
+            var variants: [Array<(li: Int, range: Range<String.Index>)>] = []
+            if let trimmedStart = unmatchedOpenerTrim(in: lines[first.li], range: first.range) {
+                var trimmedSlice = Array(slice)
+                trimmedSlice[0] = (first.li, trimmedStart..<first.range.upperBound)
+                variants.append(trimmedSlice)
+            }
+            variants.append(Array(slice))
+
+            for variant in variants {
+                let firstPiece = variant[0]
+                let pieceStrings = variant.map { String(lines[$0.li][$0.range]) }
+                // A TUI hard-wraps a long path mid-token (join directly), but
+                // word-wraps a spaced filename AT its space and EATS the space at
+                // the boundary — so also offer the space-restored join. The stat
+                // oracle keeps whichever guess is wrong invisible.
+                for sep in ["", " "] {
+                    let joined = pieceStrings.joined(separator: sep)
+                    guard let ct = PathDetector.cleanToken(joined) else { continue }
+                    var path = ct.path
+                    // Same reclassification as the single-line case: a leading slash
+                    // right after a TUI ellipsis is a truncated prefix, not a root.
+                    if let suffix = PathDetector.reclassifyTruncated(path: path,
+                                                                     in: lines[firstPiece.li],
+                                                                     atStart: firstPiece.range.lowerBound) {
+                        path = suffix
+                    }
+                    guard path.count > 1, path.contains("/") || path.contains("."),
+                          !seen.contains(path) else { continue }
+                    seen.insert(path)
+                    out.append(TapCandidate(path: path, line: ct.line, column: ct.column,
+                                            fastPath: false,
+                                            spans: chainSpans(variant[...], keptCount: ct.keptCount,
+                                                              separatorCount: sep.count)))
                 }
-                guard path.count > 1, path.contains("/") || path.contains("."),
-                      !seen.contains(path) else { continue }
-                seen.insert(path)
-                out.append(TapCandidate(path: path, line: ct.line, column: ct.column,
-                                        fastPath: false,
-                                        spans: chainSpans(slice, keptCount: ct.keptCount,
-                                                          separatorCount: sep.count)))
             }
         }
         if pieces.count > 1 {
@@ -734,68 +726,27 @@ public struct PathHitTester {
     }
 
     /// The soft-wrap-joined LOGICAL line under `absRow`, plus the tapped cell's
-    /// offset within it.
-    ///
-    /// Exists so link detection can hit-test the exact text path detection sees.
-    /// The two used to read the screen by different means — links by driving
-    /// transient ghostty selections row by row, paths via `read_text(SCREEN)` —
-    /// so one click was tested against two different pictures of the screen, and
-    /// a URL the path scanner could read whole was invisible to the link
-    /// scanner. It also makes link hit-testing free of side effects: the old
-    /// reader mutated the live selection to do its reading.
-    ///
-    /// Hard wraps are stitched too. A TUI word-wraps its own output at the
-    /// pane width — Claude Code prints a long URL as a real newline plus
-    /// indent, exactly like the paths `tapCandidates` reassembles:
-    ///
-    ///     ⎿  Published ⧉
-    ///        https://claude.ai/code/artifact/b0d3c96
-    ///        8-7bef-43e4-8ccc-6916367f306b
-    ///
-    /// `read_text` hands that back as two logical lines, so a per-line regex
-    /// sees a URL cut short on the first and no URL at all on the second.
-    /// When the tapped run abuts a wrap boundary, the abutting runs on the
-    /// neighbouring lines are joined onto it and the cell offset is moved
-    /// into the joined text. Unlike a path chain there is no stat oracle to
-    /// discard a wrong join, so a run is only taken as a continuation when it
-    /// could NOT have fitted on the line above — a wrapper never breaks
-    /// before a word that fits, so a short next word is the next sentence.
+    /// offset within it. Hard wraps across TUI lines are stitched via
+    /// `TerminalWrapStitcher` in `.url` mode so wrapped HTTP/file URLs resolve
+    /// identically from any wrapped fragment.
     public func logicalLine(absRow: Int, col: Int) -> (line: String, cell: Int)? {
         guard absRow >= 0, col >= 0, col < cols, let li = lineIndex(forRow: absRow) else { return nil }
         let line = lines[li]
         let cell = (absRow - starts[li]) * cols + col
-        guard let anchor = Self.blankFreeRun(in: line, atCell: cell) else { return (line, cell) }
+        guard let anchor = Self.blankFreeRun(in: line, atCell: cell, frame: frames[li]) else {
+            return (line, cell)
+        }
 
-        var pieces: [(li: Int, range: Range<String.Index>)] = [(li, anchor)]
-        var anchorIdx = 0
-        while pieces.count < 4 {
-            let head = pieces[0]
-            let headLine = lines[head.li]
-            guard head.li > 0,
-                  head.range.lowerBound == PathDetector.effectiveStart(of: headLine),
-                  !PathDetector.isLeadingListMarker(headLine[head.range],
-                                                    before: headLine[..<head.range.lowerBound])
-            else { break }
-            let prev = lines[head.li - 1]
-            guard let tail = Self.blankFreeTail(of: prev),
-                  continues(prev, with: headLine[head.range]) else { break }
-            pieces.insert((head.li - 1, tail), at: 0)
-            anchorIdx += 1
-        }
-        while pieces.count < 4 {
-            let last = pieces[pieces.count - 1]
-            let lastLine = lines[last.li]
-            guard last.range.upperBound == PathDetector.effectiveEnd(of: lastLine),
-                  last.li + 1 < lines.count else { break }
-            // A URL that ends in prose punctuation ended a sentence; the next
-            // line is the next one, however long its first word.
-            if let end = lastLine[last.range].last, ".,;:!?)".contains(end) { break }
-            let nextLine = lines[last.li + 1]
-            guard let next = Self.blankFreeHead(of: nextLine),
-                  !PathDetector.isLeadingListMarker(nextLine[next], before: nextLine[..<next.lowerBound]),
-                  continues(lastLine, with: nextLine[next]) else { break }
-            pieces.append((last.li + 1, next))
-        }
+        let stitched = TerminalWrapStitcher.stitch(
+            anchorLine: li,
+            anchorRange: anchor,
+            lines: lines,
+            frames: frames,
+            cols: cols,
+            mode: .url
+        )
+        let pieces = stitched.pieces
+        let anchorIdx = stitched.anchorIdx
         guard pieces.count > 1 else { return (line, cell) }
 
         let joined = pieces.map { String(lines[$0.li][$0.range]) }.joined()
@@ -806,51 +757,21 @@ public struct PathHitTester {
         return (joined, before + (cell - anchorStart))
     }
 
-    /// Whether `run`, on the line after `line`, is the wrapped remainder of
-    /// `line`'s last token: the line runs to the wrap width, and the run
-    /// would have overflowed had the wrapper kept it there (one space and the
-    /// run itself past the line's content). Both tests are needed — the
-    /// first alone joins the first word of the next sentence.
-    private func continues(_ line: String, with run: Substring) -> Bool {
-        guard reachesWrapBoundary(line) else { return false }
-        let used = PathDetector.cellSpan(inLine: line,
-                                         of: line.startIndex..<PathDetector.effectiveEnd(of: line)).end
-        return used + 1 + TerminalGeometry.displayCells(String(run)) > cols
-    }
-
-    /// Maximal run of non-blank characters covering `cell`, or nil. Wider
-    /// than `lexicalRun`: a URL keeps quotes and brackets glued to it and the
-    /// URL regex decides where it really ends.
-    private static func blankFreeRun(in line: String, atCell cell: Int) -> Range<String.Index>? {
+    /// Maximal run of non-blank characters covering `cell` within `frame`'s content,
+    /// or nil. Wider than `lexicalRun`: a URL keeps quotes and brackets glued to
+    /// it and the URL regex decides where it really ends.
+    private static func blankFreeRun(in line: String, atCell cell: Int,
+                                     frame: TerminalLineFrame) -> Range<String.Index>? {
         guard let idx = PathDetector.index(inLine: line, atCell: cell),
+              idx >= frame.contentStart, idx < frame.contentEnd,
               !line[idx].isWhitespace else { return nil }
         var lo = idx
-        while lo > line.startIndex, !line[line.index(before: lo)].isWhitespace {
+        while lo > frame.contentStart, !line[line.index(before: lo)].isWhitespace {
             lo = line.index(before: lo)
         }
         var hi = line.index(after: idx)
-        while hi < line.endIndex, !line[hi].isWhitespace { hi = line.index(after: hi) }
+        while hi < frame.contentEnd, !line[hi].isWhitespace { hi = line.index(after: hi) }
         return lo..<hi
-    }
-
-    /// The non-blank run at the effective start of `line`, or nil.
-    private static func blankFreeHead(of line: String) -> Range<String.Index>? {
-        let start = PathDetector.effectiveStart(of: line)
-        guard start < line.endIndex else { return nil }
-        var hi = start
-        while hi < line.endIndex, !line[hi].isWhitespace { hi = line.index(after: hi) }
-        return start..<hi
-    }
-
-    /// The non-blank run abutting the effective end of `line`, or nil.
-    private static func blankFreeTail(of line: String) -> Range<String.Index>? {
-        let end = PathDetector.effectiveEnd(of: line)
-        guard end > line.startIndex else { return nil }
-        var lo = end
-        while lo > line.startIndex, !line[line.index(before: lo)].isWhitespace {
-            lo = line.index(before: lo)
-        }
-        return lo..<end
     }
 
     /// Candidate roots for relative fragments, gleaned from absolute / `~`

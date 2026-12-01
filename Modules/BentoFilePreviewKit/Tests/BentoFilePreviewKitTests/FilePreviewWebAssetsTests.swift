@@ -125,6 +125,18 @@ import BentoFilePreviewKit
         let html = ctx.evaluateScript("highlightedCode('big.js', big)")?.toString() ?? ""
         #expect(!html.contains("hljs-"))
     }
+
+    @Test func htmlPreviewInjectsOfflineCSP() {
+        let withHead = HTMLPreviewSanitizer.injectOfflineCSP("<!DOCTYPE html><html><head><title>X</title></head><body>Hi</body></html>")
+        #expect(withHead.contains("<head>\n" + HTMLPreviewSanitizer.offlineCSPMeta))
+        #expect(withHead.contains("<body>Hi</body>"))
+
+        let withDoctypeOnly = HTMLPreviewSanitizer.injectOfflineCSP("<!DOCTYPE html><body>Hi</body>")
+        #expect(withDoctypeOnly.contains("<!DOCTYPE html>\n" + HTMLPreviewSanitizer.offlineCSPMeta))
+
+        let fragment = HTMLPreviewSanitizer.injectOfflineCSP("<div>Hello</div>")
+        #expect(fragment.hasPrefix(HTMLPreviewSanitizer.offlineCSPMeta + "\n<div>Hello</div>"))
+    }
 }
 
 #if canImport(WebKit) && os(macOS)
